@@ -42,6 +42,7 @@ func (runner osCommandRunner) CombinedOutput(ctx context.Context, command, dir s
 
 func shellCommand(ctx context.Context, command, dir string, env []string, hideConsole bool) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, shellName(), shellArgs(command)...)
+	subprocess.SetCommandPromptLine(cmd, command)
 	if hideConsole {
 		subprocess.HideConsole(cmd)
 	}

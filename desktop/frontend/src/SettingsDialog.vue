@@ -5,6 +5,7 @@ import AppearanceSettings from './AppearanceSettings.vue'
 import ModelSettings from './ModelSettings.vue'
 import ProjectSettings from './ProjectSettings.vue'
 import type { Appearance } from './appearance'
+import { afterDialogExit } from './motion'
 import type { State } from './native'
 
 defineProps<{ state: State; rules: string[]; appearance: Appearance }>()
@@ -16,6 +17,7 @@ const tabs = [
 ] as const
 type Tab = typeof tabs[number]['id']
 const active = ref<Tab>('models')
+const version = import.meta.env.VITE_BOLTCODE_VERSION || '开发版'
 const dialog = ref<HTMLDialogElement>()
 const visible = ref(false)
 const body = ref<HTMLElement>()
@@ -37,11 +39,12 @@ defineExpose({ open })
 </script>
 
 <template>
-  <dialog ref="dialog" class="settings-dialog settings-hub" aria-labelledby="settings-title" @close="visible = false"
+  <dialog ref="dialog" class="settings-dialog settings-hub" aria-labelledby="settings-title"
+    @close="afterDialogExit($event, () => { visible = false })"
     @keydown.ctrl.n.stop @keydown.ctrl.o.stop>
     <div v-if="visible" class="settings-layout">
       <header class="settings-top">
-        <h1 id="settings-title"><Settings2 /> 设置</h1>
+        <h1 id="settings-title"><Settings2 /> 设置 <small class="muted">{{ version }}</small></h1>
         <button class="quiet-icon" type="button" aria-label="关闭设置" title="关闭设置" autofocus @click="dialog?.close()"><X /></button>
       </header>
       <nav class="settings-nav" aria-label="设置分类">

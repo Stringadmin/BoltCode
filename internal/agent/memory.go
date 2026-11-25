@@ -66,7 +66,11 @@ func memoryPath(workdir string) string {
 
 // LoadMemory reads the persistent memory from disk.
 func (a *Agent) LoadMemory() *ProjectMemory {
-	path := a.memoryPath()
+	return ReadProjectMemory(a.memoryPath())
+}
+
+// ReadProjectMemory reads the agent notes stored at path.
+func ReadProjectMemory(path string) *ProjectMemory {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return &ProjectMemory{FileMap: make(map[string]string)}

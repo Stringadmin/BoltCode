@@ -65,6 +65,9 @@ func (a *Agent) toolGetDiagnostics(command string) (string, bool) {
 		cmd = a.detectDiagnosticCmd()
 	}
 	if cmd == "" {
+		if a.structuredTurn {
+			return "Supply an explicit diagnostic command for the current workspace configuration.", true
+		}
 		return "no diagnostic command configured — set one with update_memory (key: test_cmd)", false
 	}
 	if a.structuredTurn && (a.ConfirmFn == nil || (a.needsCommandApproval(cmd) && !a.ConfirmFn(cmd))) {
@@ -94,16 +97,17 @@ func (a *Agent) toolGetDiagnostics(command string) (string, bool) {
 }
 
 // detectDiagnosticCmd probes the workdir for common project types and returns an
-// appropriate diagnostic command. It checks memory first, then falls back to
-// file-based detection.
+// appropriate diagnostic command. Interactive terminal agents also use saved
+// commands, while the desktop treats those commands as historical notes.
 func (a *Agent) detectDiagnosticCmd() string {
-	// Check memory for a user-configured test/build command.
-	mem := a.LoadMemory()
-	if mem.TestCmd != "" {
-		return mem.TestCmd
-	}
-	if mem.BuildCmd != "" {
-		return mem.BuildCmd
+	if !a.structuredTurn {
+		mem := a.LoadMemory()
+		if mem.TestCmd != "" {
+			return mem.TestCmd
+		}
+		if mem.BuildCmd != "" {
+			return mem.BuildCmd
+		}
 	}
 	// File-based detection.
 	if a.fileExistsAt(a.Workdir, "go.mod") {

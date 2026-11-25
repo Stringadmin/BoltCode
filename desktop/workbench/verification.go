@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Stringadmin/BoltCode/internal/agent"
+	"github.com/Stringadmin/BoltCode/internal/idgen"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -31,6 +32,7 @@ type checkSnapshot struct {
 
 type savedCheck struct {
 	ID       string        `json:"id"`
+	RunID    string        `json:"runId,omitempty"`
 	Snapshot checkSnapshot `json:"snapshot"`
 	Changed  bool          `json:"changed,omitempty"`
 	Result   CheckResult   `json:"result"`
@@ -44,16 +46,25 @@ type CheckState struct {
 }
 
 type Verification struct {
-	Checks  []CheckState `json:"checks"`
-	Running bool         `json:"running"`
-	Changed bool         `json:"changed"`
+	Checks     []CheckState `json:"checks"`
+	Running    bool         `json:"running"`
+	Changed    bool         `json:"changed"`
+	Background bool         `json:"background,omitempty"`
 }
 
 type verificationRun struct {
-	chatID  string
-	checkID string
-	cancel  context.CancelFunc
-	done    chan struct{}
+	id         string
+	review     *snapshot
+	chatID     string
+	checkID    string
+	repairTurn string
+	background bool
+	cancel     context.CancelFunc
+	done       chan struct{}
+}
+
+func (s *Service) foregroundChecking() bool {
+	return s.checking != nil && !s.checking.background
 }
 
 func (s *snapshot) checkSnapshot() checkSnapshot {
@@ -62,6 +73,9 @@ func (s *snapshot) checkSnapshot() checkSnapshot {
 
 func (checks ProjectChecks) configured() []CheckState {
 	list := []CheckState{}
+	if checks.Build != "" {
+		list = append(list, CheckState{ID: "build", Command: checks.Build, Status: "pending"})
+	}
 	if checks.Test != "" {
 		list = append(list, CheckState{ID: "test", Command: checks.Test, Status: "pending"})
 	}
@@ -77,12 +91,19 @@ func (s *Service) verification(thread *storedChat, review, current *snapshot) Ve
 		projection.Changed = review.checkSnapshot() != current.checkSnapshot()
 	}
 	run := s.checking
-	projection.Running = run != nil && run.chatID == thread.ID
+	projection.Running = run != nil && run.chatID == thread.ID && run.repairTurn == ""
+	projection.Background = projection.Running && run.background
+	if projection.Background && current != nil && run.review.checkSnapshot() != current.checkSnapshot() {
+		projection.Changed = true
+	}
 	for index := range projection.Checks {
 		check := &projection.Checks[index]
 		for _, saved := range thread.CheckResults {
 			if saved.ID != check.ID {
 				continue
+			}
+			if projection.Background && saved.RunID != run.id {
+				break
 			}
 			result := saved.Result
 			check.Result = &result
@@ -111,7 +132,7 @@ func (s *Service) CheckStatus(id, token string) (Verification, error) {
 	if err != nil {
 		return Verification{}, err
 	}
-	if s.checking != nil || thread.Merged {
+	if s.checking != nil || s.active != nil || thread.Merged {
 		return s.verification(thread, review, review), nil
 	}
 	current, err := s.capture(thread)
@@ -157,7 +178,7 @@ func (s *Service) beginVerification(id, token string) (*verificationRun, *snapsh
 	if config, _ := s.agentConfig(); config != nil {
 		key = config.APIKey
 	}
-	return &verificationRun{chatID: id, checkID: checks[0].ID, done: make(chan struct{})}, review, checks, key, nil
+	return &verificationRun{id: idgen.New("v"), chatID: id, checkID: checks[0].ID, done: make(chan struct{})}, review, checks, key, nil
 }
 
 func (s *Service) RunChecks(id, token string) (Verification, error) {
@@ -173,7 +194,7 @@ func (s *Service) RunChecks(id, token string) (Verification, error) {
 	s.mu.Unlock()
 	defer cancel()
 	defer close(run.done)
-	s.publish(Event{ChatID: id, Kind: "checks_started"})
+	s.publish(Event{ChatID: id, Kind: "checks_started", CheckRunID: run.id})
 	workdir := s.worktree(id)
 	current := review
 	for _, check := range checks {
@@ -183,22 +204,16 @@ func (s *Service) RunChecks(id, token string) (Verification, error) {
 		s.mu.Lock()
 		run.checkID = check.ID
 		s.mu.Unlock()
-		result := runProjectCheck(ctx, workdir, check.Command, key)
+		result := runProjectCheck(ctx, workdir, check.Command, key, validationTimeout)
 
 		s.mu.Lock()
 		thread, _ := s.chat(id)
 		var captureErr error
 		current, captureErr = s.capture(thread)
 		changed := captureErr != nil || current.checkSnapshot() != review.checkSnapshot()
-		previous := slices.Clone(thread.CheckResults)
-		thread.CheckResults = slices.DeleteFunc(thread.CheckResults, func(entry savedCheck) bool { return entry.ID == check.ID })
-		thread.CheckResults = append(thread.CheckResults, savedCheck{
+		err = s.saveCheckResult(thread, savedCheck{
 			ID: check.ID, Snapshot: review.checkSnapshot(), Changed: changed, Result: result,
 		})
-		err = s.save()
-		if err != nil {
-			thread.CheckResults = previous
-		}
 		s.mu.Unlock()
 		if err != nil || changed {
 			if captureErr != nil {
@@ -212,7 +227,7 @@ func (s *Service) RunChecks(id, token string) (Verification, error) {
 	s.checking = nil
 	overview := s.verification(thread, review, current)
 	s.mu.Unlock()
-	s.publish(Event{ChatID: id, Kind: "checks_finished"})
+	s.publish(Event{ChatID: id, Kind: "checks_finished", CheckRunID: run.id})
 	return overview, err
 }
 
@@ -224,8 +239,19 @@ func (s *Service) StopChecks(id string) {
 	}
 }
 
-func runProjectCheck(parent context.Context, workdir, command, key string) CheckResult {
-	ctx, cancel := context.WithTimeout(parent, validationTimeout)
+func (s *Service) saveCheckResult(thread *storedChat, check savedCheck) error {
+	previous := thread.CheckResults
+	next := slices.DeleteFunc(slices.Clone(previous), func(entry savedCheck) bool { return entry.ID == check.ID })
+	thread.CheckResults = append(next, check)
+	if err := s.save(); err != nil {
+		thread.CheckResults = previous
+		return err
+	}
+	return nil
+}
+
+func runProjectCheck(parent context.Context, workdir, command, key string, timeout time.Duration) CheckResult {
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	start := time.Now()
 	output, err := agent.RunValidationCommand(ctx, workdir, command, key)

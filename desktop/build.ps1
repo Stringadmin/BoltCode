@@ -1,21 +1,32 @@
+param(
+    [ValidatePattern('^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$')]
+    [string]$Version = '0.1.0-beta.1',
+    [string]$Output = (Join-Path $PSScriptRoot 'bin/BoltCode.exe')
+)
+
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $previousToolchain = $env:GOTOOLCHAIN
+$previousVersion = $env:VITE_BOLTCODE_VERSION
+$outputPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Output)
 
 Push-Location -LiteralPath $PSScriptRoot
 try {
+    $env:VITE_BOLTCODE_VERSION = $Version
     Push-Location -LiteralPath 'frontend'
     try {
-        npm ci
+        npm ci --prefer-offline
         npm run build
     } finally {
         Pop-Location
     }
     $env:GOTOOLCHAIN = 'go1.26.10+auto'
     go run github.com/tc-hib/go-winres@v0.3.3 make --in winres.json --arch amd64 --out boltcode
-    New-Item -ItemType Directory -Path 'bin' -Force | Out-Null
-    go build -tags production -trimpath -ldflags '-H windowsgui -s -w' -o 'bin/BoltCode.exe' .
+    New-Item -ItemType Directory -Path (Split-Path -Parent $outputPath) -Force | Out-Null
+    go build -tags production -trimpath -ldflags '-H windowsgui -s -w' -o $outputPath .
 } finally {
     $env:GOTOOLCHAIN = $previousToolchain
+    $env:VITE_BOLTCODE_VERSION = $previousVersion
     Pop-Location
 }
+$ErrorActionPreference = 'Stop'

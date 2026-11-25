@@ -13,13 +13,15 @@ Team mode adds worktree-isolated multi-agent review: AI proposes, humans approve
 
 ---
 
-## Desktop (Windows preview)
+## Desktop (Windows Beta)
 
-Open a Git repository, develop through a conversation, and review each change in the
-Diff panel before merging. Each conversation uses its own Git worktree.
+Open a local folder, including an empty one, and develop through a conversation.
+Folder workspaces edit files in place. Git projects with an initial commit use a separate
+worktree for each conversation and offer diff review and merging.
 
-Build with `pwsh -File desktop/build.ps1`. See the [desktop guide](desktop/README.md)
-for prerequisites and setup.
+Build with `pwsh -File desktop/build.ps1` or package the Windows installer and portable ZIP
+with `pwsh -File desktop/package-windows.ps1`. See the [desktop guide](desktop/README.md)
+for installation, prerequisites, and usage.
 
 ## Why BoltCode
 

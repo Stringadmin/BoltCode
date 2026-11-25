@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, ref } from 'vue'
 import { FileCode2, LoaderCircle, RotateCcw, X } from '@lucide/vue'
-import { native, type UndoPreview } from './native'
+import { native, type FolderChangeDetail, type UndoPreview } from './native'
 
 const emit = defineEmits<{ restored: [] }>()
 const dialog = ref<HTMLDialogElement>()
@@ -9,6 +9,10 @@ const preview = ref<UndoPreview>()
 const loading = ref(false)
 const applying = ref(false)
 const error = ref('')
+const selected = ref<string[]>([])
+const detail = ref<FolderChangeDetail>()
+const detailPath = ref('')
+let detailRequest = 0
 let request = 0
 let target: { chat: string; turn: string } | undefined
 
@@ -16,11 +20,17 @@ async function load() {
   if (!target) return
   const generation = ++request
   preview.value = undefined
+  detail.value = undefined
+  detailPath.value = ''
+  detailRequest++
   error.value = ''
   loading.value = true
   try {
     const result = await native<UndoPreview>('PreviewUndo', target.chat, target.turn)
-    if (generation === request) preview.value = result
+    if (generation === request) {
+      preview.value = result
+      selected.value = result.files.filter(file => !file.block && !file.restored).map(file => file.path)
+    }
   } catch (cause) {
     if (generation === request) error.value = cause instanceof Error ? cause.message : String(cause)
   } finally {
@@ -40,14 +50,30 @@ async function show(chat: string, turn: string) {
 function reset() {
   if (dialog.value?.open) return
   request++
+  detailRequest++
   target = undefined
+}
+
+async function viewFile(path: string) {
+  if (!target) return
+  const version = ++detailRequest
+  detailPath.value = detailPath.value === path ? '' : path
+  detail.value = undefined
+  if (!detailPath.value) return
+  try {
+    const next = await native<FolderChangeDetail>('FolderDiff', target.chat, target.turn, path)
+    if (version === detailRequest) detail.value = next
+  } catch (cause) {
+    if (version === detailRequest) error.value = cause instanceof Error ? cause.message : String(cause)
+  }
 }
 
 async function apply() {
   if (!target || !preview.value?.allowed || applying.value) return
   applying.value = true
   try {
-    await native('UndoTurn', target.chat, target.turn)
+    if (preview.value.partial) await native('UndoFolderFiles', target.chat, target.turn, selected.value)
+    else await native('UndoTurn', target.chat, target.turn)
     dialog.value?.close()
     emit('restored')
   } catch (cause) {
@@ -62,29 +88,43 @@ defineExpose({ show })
 </script>
 
 <template>
-  <dialog ref="dialog" class="settings-dialog undo-dialog" aria-labelledby="undo-title" @close="reset" @cancel="applying && $event.preventDefault()"
+  <dialog ref="dialog" class="settings-dialog undo-dialog" :class="{ 'folder-undo': preview?.partial }" aria-labelledby="undo-title" @close="reset" @cancel="applying && $event.preventDefault()"
     @keydown.ctrl.n.stop @keydown.ctrl.o.stop>
     <form @submit.prevent="apply">
-      <header><h2 id="undo-title"><RotateCcw /> 撤回本轮改动</h2>
+      <header><h2 id="undo-title"><RotateCcw /> {{ preview?.partial ? '文件夹改动预览' : '撤回本轮改动' }}</h2>
         <button type="button" class="quiet-icon" aria-label="关闭撤回预览" :disabled="applying" @click="dialog?.close()"><X /></button>
       </header>
       <p v-if="loading" class="muted busy-label" role="status"><LoaderCircle class="spinning" /> 正在比对当前工作区…</p>
       <p v-else-if="error" class="failure" role="alert">{{ error }}</p>
       <template v-else-if="preview">
         <p v-if="preview.alreadyRestored" class="muted">这些文件已经恢复，可以确认撤回记录。</p>
+        <p v-else-if="preview.partial" class="muted">点击文件查看改前、改后内容，勾选要恢复的文件。</p>
         <p v-else class="muted">会恢复下列工作区文件。对话记录和 Git 提交会保留。</p>
-        <ul class="undo-files">
+        <ul class="undo-files" :class="{ 'folder-undo-files': preview.partial }">
           <li v-for="file in preview.files" :key="file.path">
-            <FileCode2 /><span :title="file.path">{{ file.path }}</span>
-            <span :class="{ failure: file.block }">{{ file.block || (preview.alreadyRestored ? '已恢复' : file.action) }}</span>
+            <input v-if="preview.partial" v-model="selected" :value="file.path" type="checkbox" :aria-label="'恢复 ' + file.path"
+              :disabled="applying || !!file.block || file.restored">
+            <FileCode2 v-else />
+            <button v-if="preview.partial" class="folder-undo-path" type="button" :aria-expanded="detailPath === file.path" @click="viewFile(file.path)">{{ file.path }}</button>
+            <span v-else :title="file.path">{{ file.path }}</span>
+            <span :class="{ failure: file.block }">{{ file.block || (file.restored || preview.alreadyRestored ? '已恢复' : file.action) }}</span>
           </li>
         </ul>
+        <div v-if="detail" class="folder-diff">
+          <p v-if="detail.binary" class="muted">二进制文件可恢复字节内容。</p>
+          <template v-else>
+            <div><strong>改前</strong><pre>{{ detail.beforeExists ? detail.before : '文件不存在' }}</pre></div>
+            <div><strong>改后</strong><pre>{{ detail.afterExists ? detail.after : '文件不存在' }}</pre></div>
+            <small v-if="detail.truncated" class="muted">预览仅显示文件开头，恢复使用完整快照。</small>
+          </template>
+        </div>
       </template>
       <footer class="settings-actions">
         <button v-if="!loading && (!preview?.allowed || error)" type="button" class="action outline" :disabled="applying" @click="load">刷新预览</button>
         <div class="actions">
           <button class="action outline" type="button" autofocus :disabled="applying" @click="dialog?.close()">取消</button>
-          <button class="action primary" :disabled="loading || !preview?.allowed || applying">{{ applying ? '正在撤回…' : preview?.alreadyRestored ? '确认已恢复' : '确认撤回' }}</button>
+          <button class="action primary" :disabled="loading || !preview?.allowed || applying || (preview.partial && !preview.alreadyRestored && !selected.length)">
+            {{ applying ? '正在撤回…' : preview?.alreadyRestored ? '确认已恢复' : preview?.partial ? '恢复所选文件' : '确认撤回' }}</button>
         </div>
       </footer>
     </form>

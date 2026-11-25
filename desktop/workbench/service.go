@@ -25,6 +25,8 @@ import (
 type Message struct {
 	Role            string           `json:"role"`
 	Text            string           `json:"text"`
+	QueueID         string           `json:"queueId,omitempty"`
+	Continuation    bool             `json:"continuation,omitempty"`
 	Detail          string           `json:"detail,omitempty"`
 	Failed          bool             `json:"failed,omitempty"`
 	Output          string           `json:"output,omitempty"`
@@ -36,31 +38,45 @@ type Message struct {
 	TurnID          string           `json:"turnId,omitempty"`
 	Undoable        bool             `json:"undoable,omitempty"`
 	Undone          bool             `json:"undone,omitempty"`
+	TurnResult      *TurnResult      `json:"turnResult,omitempty"`
+}
+
+type TurnResult struct {
+	Files   int    `json:"files"`
+	Folder  bool   `json:"folder,omitempty"`
+	Skipped int    `json:"skipped,omitempty"`
+	Status  string `json:"status"`
+	Passed  int    `json:"passed"`
+	Failed  int    `json:"failed"`
+	Pending int    `json:"pending"`
 }
 
 type Chat struct {
-	ID       string    `json:"id"`
-	Title    string    `json:"title"`
-	Base     string    `json:"base"`
-	Branch   string    `json:"branch"`
-	Merged   bool      `json:"merged"`
-	Archived bool      `json:"archived,omitempty"`
-	RunState string    `json:"runState,omitempty"`
-	RunMode  string    `json:"runMode,omitempty"`
-	Messages []Message `json:"messages"`
+	FolderWorkspace bool      `json:"folderWorkspace,omitempty"`
+	ID              string    `json:"id"`
+	Title           string    `json:"title"`
+	Base            string    `json:"base"`
+	Branch          string    `json:"branch"`
+	Merged          bool      `json:"merged"`
+	Archived        bool      `json:"archived,omitempty"`
+	RunState        string    `json:"runState,omitempty"`
+	RunMode         string    `json:"runMode,omitempty"`
+	Messages        []Message `json:"messages"`
 }
 
 type storedChat struct {
 	Chat
-	Repository     string            `json:"repository"`
-	Start          string            `json:"start"`
-	History        []agent.Message   `json:"history"`
-	Checkpoints    []roundCheckpoint `json:"checkpoints,omitempty"`
-	CheckResults   []savedCheck      `json:"checkResults,omitempty"`
-	MemoryVersions []WorkspaceFact   `json:"memoryVersions,omitempty"`
+	Repository        string             `json:"repository"`
+	Start             string             `json:"start"`
+	History           []agent.Message    `json:"history"`
+	Checkpoints       []roundCheckpoint  `json:"checkpoints,omitempty"`
+	CheckResults      []savedCheck       `json:"checkResults,omitempty"`
+	RepairComparisons []RepairComparison `json:"repairComparisons,omitempty"`
+	MemoryVersions    []WorkspaceFact    `json:"memoryVersions,omitempty"`
 }
 
 type storage struct {
+	FolderWorkspace  bool                 `json:"folderWorkspace,omitempty"`
 	Repository       string               `json:"repository"`
 	Chats            []storedChat         `json:"chats"`
 	Recent           []string             `json:"recent,omitempty"`
@@ -74,20 +90,23 @@ type Repository struct {
 }
 
 type State struct {
-	Repository       string         `json:"repository"`
-	Name             string         `json:"name"`
-	Chats            []Chat         `json:"chats"`
-	Running          string         `json:"running"`
-	Checking         string         `json:"checking"`
-	ProjectChecks    ProjectChecks  `json:"projectChecks"`
-	Approval         *Confirmation  `json:"approval,omitempty"`
-	Model            Model          `json:"model"`
-	Models           []Model        `json:"models"`
-	ModelChannels    []ModelChannel `json:"modelChannels"`
-	FullAccess       bool           `json:"fullAccess"`
-	Recent           []Repository   `json:"recent"`
-	ArchivedProjects []Repository   `json:"archivedProjects"`
-	Providers        []Provider     `json:"providers"`
+	FolderWorkspace    bool           `json:"folderWorkspace"`
+	Repository         string         `json:"repository"`
+	Name               string         `json:"name"`
+	Chats              []Chat         `json:"chats"`
+	Running            string         `json:"running"`
+	Checking           string         `json:"checking"`
+	BackgroundChecking bool           `json:"backgroundChecking"`
+	CheckRunID         string         `json:"checkRunId"`
+	ProjectChecks      ProjectChecks  `json:"projectChecks"`
+	Approval           *Confirmation  `json:"approval,omitempty"`
+	Model              Model          `json:"model"`
+	Models             []Model        `json:"models"`
+	ModelChannels      []ModelChannel `json:"modelChannels"`
+	FullAccess         bool           `json:"fullAccess"`
+	Recent             []Repository   `json:"recent"`
+	ArchivedProjects   []Repository   `json:"archivedProjects"`
+	Providers          []Provider     `json:"providers"`
 }
 
 type Confirmation struct {
@@ -98,11 +117,14 @@ type Confirmation struct {
 type Event struct {
 	ChatID          string           `json:"chatId"`
 	Kind            string           `json:"kind"`
+	QueueID         string           `json:"queueId,omitempty"`
 	Text            string           `json:"text,omitempty"`
 	Detail          string           `json:"detail,omitempty"`
 	Failed          bool             `json:"failed,omitempty"`
 	Output          string           `json:"output,omitempty"`
 	Progress        bool             `json:"progress,omitempty"`
+	Background      bool             `json:"background,omitempty"`
+	CheckRunID      string           `json:"checkRunId,omitempty"`
 	DurationMS      *int64           `json:"durationMs,omitempty"`
 	Prompt          *Confirmation    `json:"prompt,omitempty"`
 	ProjectRules    []string         `json:"projectRules,omitempty"`
@@ -170,7 +192,8 @@ func (s *Service) State() State {
 	settings := s.projectSettings()
 	state := State{
 		Repository: s.data.Repository, Chats: []Chat{}, Model: model, Models: profiles, ModelChannels: channels, FullAccess: settings.FullAccess,
-		Recent: []Repository{}, ArchivedProjects: []Repository{}, Providers: modelProviders(),
+		FolderWorkspace: s.data.FolderWorkspace,
+		Recent:          []Repository{}, ArchivedProjects: []Repository{}, Providers: modelProviders(),
 		ProjectChecks: settings.Checks,
 	}
 	for _, path := range s.data.Recent {
@@ -186,6 +209,14 @@ func (s *Service) State() State {
 		if sameProject(entry.Repository, state.Repository) {
 			chat := entry.Chat
 			chat.Messages = slices.Clone(chat.Messages)
+			for i := range chat.Messages {
+				message := &chat.Messages[i]
+				if message.TurnResult != nil {
+					result := *message.TurnResult
+					result.projectChecks(&entry, settings.Checks, message.TurnID)
+					message.TurnResult = &result
+				}
+			}
 			state.Chats = append(state.Chats, chat)
 		}
 	}
@@ -195,6 +226,8 @@ func (s *Service) State() State {
 	}
 	if s.checking != nil {
 		state.Checking = s.checking.chatID
+		state.BackgroundChecking = s.checking.background
+		state.CheckRunID = s.checking.id
 	}
 	return state
 }
@@ -215,29 +248,44 @@ func (s *Service) OpenRecent(path string) error {
 }
 
 func (s *Service) openRepository(path string, recentOnly bool) error {
-	repo, err := gitx.OpenQuiet(path)
+	root, err := projectFolder(path)
 	if err != nil {
-		return fmt.Errorf("请选择 Git 仓库目录: %w", err)
+		return err
 	}
-	if !repo.HasCommits() {
-		return errors.New("仓库至少需要一个 Git 提交")
+	folderWorkspace := true
+	// Only a Git marker in the selected folder can opt it into worktree mode.
+	// A regular subfolder inside a repository can be opened on its own.
+	if _, err := os.Lstat(filepath.Join(root, ".git")); err == nil {
+		repo, err := gitx.OpenQuiet(root)
+		if err != nil {
+			return fmt.Errorf("无法打开 Git 仓库: %w", err)
+		}
+		if !sameProject(root, repo.Root) {
+			return errors.New("所选目录的 Git 元数据指向其他项目")
+		}
+		if repo.HasCommits() {
+			root, folderWorkspace = repo.Root, false
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("无法读取项目的 Git 元数据: %w", err)
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if recentOnly && !slices.ContainsFunc(s.data.Recent, func(entry string) bool {
-		return sameProject(entry, repo.Root)
+		return sameProject(entry, root)
 	}) {
-		return errors.New("此仓库不在最近打开记录中")
+		return errors.New("此项目不在最近打开记录中")
 	}
 	if s.closed || s.active != nil || s.checking != nil {
 		return errors.New("请先结束当前任务或验证")
 	}
 	previous := s.data
-	s.data.Repository = s.knownProjectPath(repo.Root)
+	s.data.Repository = s.knownProjectPath(root)
+	s.data.FolderWorkspace = folderWorkspace
 	s.data.Recent = recentWithProject(previous.Recent, s.data.Repository)
 	s.data.ArchivedProjects = slices.DeleteFunc(slices.Clone(previous.ArchivedProjects), func(entry string) bool {
-		return sameProject(entry, repo.Root)
+		return sameProject(entry, root)
 	})
 	if err := s.save(); err != nil {
 		s.data = previous
@@ -245,6 +293,21 @@ func (s *Service) openRepository(path string, recentOnly bool) error {
 	}
 	s.review = nil
 	return nil
+}
+
+func projectFolder(path string) (string, error) {
+	root, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(root)
+	if err != nil {
+		return "", fmt.Errorf("无法打开项目文件夹: %w", err)
+	}
+	if !info.IsDir() {
+		return "", errors.New("请选择文件夹")
+	}
+	return root, nil
 }
 
 func (s *Service) RenameChat(id, title string) error {
@@ -274,10 +337,17 @@ func (s *Service) WorktreePath(id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return s.conversationPath(thread)
+}
+
+func (s *Service) conversationPath(thread *storedChat) (string, error) {
+	if thread.FolderWorkspace {
+		return projectFolder(thread.Repository)
+	}
 	if thread.Start == "" {
 		return "", errors.New("此对话尚未创建工作区")
 	}
-	path := s.worktree(id)
+	path := s.worktree(thread.ID)
 	if err := validateWorktree(thread, path); err != nil {
 		return "", err
 	}
@@ -288,10 +358,10 @@ func (s *Service) NewChat() (Chat, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.data.Repository == "" {
-		return Chat{}, errors.New("请先打开 Git 仓库")
+		return Chat{}, errors.New("请先打开项目文件夹")
 	}
 
-	chat := Chat{ID: idgen.New("c"), Title: "新对话", Messages: []Message{}}
+	chat := Chat{ID: idgen.New("c"), Title: "新对话", Messages: []Message{}, FolderWorkspace: s.data.FolderWorkspace}
 	previous := s.data.Chats
 	s.data.Chats = append([]storedChat{{Chat: chat, Repository: s.data.Repository}}, previous...)
 	if err := s.save(); err != nil {
@@ -306,6 +376,25 @@ func (s *Service) Send(id, prompt, modeName string) error {
 }
 
 func (s *Service) SendWithReferences(id, prompt, modeName string, references []string) error {
+	return s.sendWithReferences(id, prompt, modeName, references, "", false)
+}
+
+// SendQueuedMessage records the client queue ID with the accepted message so
+// that a retry after a window reload cannot submit the same item twice.
+func (s *Service) SendQueuedMessage(id, prompt, modeName string, references []string, queueID string) error {
+	if queueID == "" || len(queueID) > 100 {
+		return errors.New("排队消息标识无效")
+	}
+	return s.sendWithReferences(id, prompt, modeName, references, queueID, false)
+}
+
+const continuationPrompt = "请检查当前工作区的进度并继续上次未完成的任务。保留已有改动，避免重复执行已完成的操作。"
+
+func (s *Service) ResumeTask(id, modeName string) error {
+	return s.sendWithReferences(id, continuationPrompt, modeName, nil, "", true)
+}
+
+func (s *Service) sendWithReferences(id, prompt, modeName string, references []string, queueID string, continuation bool) error {
 	started := time.Now()
 	mode, err := agent.ParseMode(modeName)
 	if err != nil {
@@ -317,7 +406,7 @@ func (s *Service) SendWithReferences(id, prompt, modeName string, references []s
 	}
 
 	s.mu.Lock()
-	if s.closed || s.active != nil || s.checking != nil {
+	if s.closed || s.active != nil || s.foregroundChecking() {
 		s.mu.Unlock()
 		return errors.New("已有任务或验证在运行")
 	}
@@ -325,6 +414,12 @@ func (s *Service) SendWithReferences(id, prompt, modeName string, references []s
 	if err != nil {
 		s.mu.Unlock()
 		return err
+	}
+	if queueID != "" && slices.ContainsFunc(thread.Messages, func(message Message) bool {
+		return message.Role == "user" && message.QueueID == queueID
+	}) {
+		s.mu.Unlock()
+		return nil
 	}
 	if thread.Merged {
 		s.mu.Unlock()
@@ -334,18 +429,27 @@ func (s *Service) SendWithReferences(id, prompt, modeName string, references []s
 		s.mu.Unlock()
 		return errors.New("请先移出归档，再继续此对话")
 	}
+	if continuation && thread.RunState != "interrupted" && thread.RunState != "failed" {
+		s.mu.Unlock()
+		return errors.New("当前没有可继续的任务")
+	}
 	config, err := s.agentConfig()
 	if err != nil {
 		s.mu.Unlock()
 		return err
 	}
-	workdir, err := s.ensureWorktree(thread)
+	var workdir string
+	if thread.FolderWorkspace {
+		workdir, err = s.conversationPath(thread)
+	} else {
+		workdir, err = s.ensureWorktree(thread)
+	}
 	if err != nil {
 		s.mu.Unlock()
 		return err
 	}
 	references = slices.Clone(references)
-	modelPrompt, err := referencePrompt(workdir, prompt, references)
+	modelPrompt, err := referencePrompt(workdir, prompt, references, thread.FolderWorkspace)
 	if err != nil {
 		s.mu.Unlock()
 		return err
@@ -360,23 +464,40 @@ func (s *Service) SendWithReferences(id, prompt, modeName string, references []s
 		ruleSources = []string{rulePath}
 	}
 	var checkpoint roundCheckpoint
-	if mode == agent.ModeBuild {
+	var recorder *folderRecorder
+	turnID := ""
+	if mode == agent.ModeBuild && !thread.FolderWorkspace {
 		checkpoint, err = s.startCheckpoint(id, workdir)
 		if err != nil {
 			s.mu.Unlock()
 			return fmt.Errorf("无法为本轮建立工作区检查点：%w", err)
 		}
 		thread.Checkpoints = append(thread.Checkpoints, checkpoint)
+		turnID = checkpoint.ID
+	} else if mode == agent.ModeBuild {
+		root, openErr := os.OpenRoot(workdir)
+		if openErr != nil {
+			s.mu.Unlock()
+			return openErr
+		}
+		defer root.Close()
+		recorder = &folderRecorder{root: root, changes: map[string]folderFileChange{}, skipped: map[string]bool{}}
+		turnID = idgen.New("r")
 	}
 	previous := thread.Chat
 	previousVersions := thread.MemoryVersions
 	var memory *WorkspaceMemory
-	memoryContext := ""
+	memoryContext, conversationContext := "", ""
 	resolved := s.workspaceMemory(thread, workdir, true, mode)
-	if len(thread.MemoryVersions) > 0 {
+	resolved.Notes = notesForTurn(s.conversationNotes(id), prompt, references, config.APIKey)
+	if len(resolved.Notes) > 0 {
+		data, _ := json.Marshal(resolved.Notes)
+		conversationContext = string(data)
+	}
+	if len(thread.MemoryVersions) > 0 || len(resolved.Checks) > 0 {
 		memoryContext = resolved.prompt()
 	}
-	if len(resolved.Facts)+len(resolved.Checks)+len(resolved.ToolLessons) > 0 {
+	if len(resolved.Facts)+len(resolved.Checks)+len(resolved.ToolLessons)+len(resolved.Notes) > 0 {
 		memory = &resolved
 	}
 	if len(thread.Messages) == 0 && thread.Title == "新对话" {
@@ -386,7 +507,11 @@ func (s *Service) SendWithReferences(id, prompt, modeName string, references []s
 		}
 		thread.Title = string(title)
 	}
-	thread.Messages = append(thread.Messages, Message{Role: "user", Text: prompt, References: references, TurnID: checkpoint.ID, ProjectRules: ruleSources, WorkspaceMemory: memory})
+	message := Message{Role: "user", Text: prompt, QueueID: queueID, Continuation: continuation, References: references, TurnID: turnID, ProjectRules: ruleSources, WorkspaceMemory: memory}
+	if continuation {
+		message.Text = ""
+	}
+	thread.Messages = append(thread.Messages, message)
 	messageIndex := len(thread.Messages) - 1
 	thread.RunState, thread.RunMode = "running", string(mode)
 	if err := s.save(); err != nil {
@@ -405,26 +530,32 @@ func (s *Service) SendWithReferences(id, prompt, modeName string, references []s
 	s.review = nil
 	engine := &agent.Agent{
 		Mode: mode, Config: *config, RepoRoot: workdir, Intent: thread.Title,
-		MemoryFile:      filepath.Join(s.root, "memory", id+".json"),
-		ExecEnv:         agent.ExecEnv{Workdir: workdir, AutoAllow: s.projectSettings().FullAccess, HideConsole: true},
-		Messages:        slices.Clone(thread.History),
-		ProjectGuidance: guidance,
-		WorkspaceMemory: memoryContext,
-		ToolLessons:     resolved.ToolLessons,
+		MemoryFile:         s.conversationMemoryPath(id),
+		ExecEnv:            agent.ExecEnv{Workdir: workdir, AutoAllow: s.projectSettings().FullAccess, HideConsole: true},
+		Messages:           slices.Clone(thread.History),
+		ProjectGuidance:    guidance,
+		FolderWorkspace:    thread.FolderWorkspace,
+		WorkspaceMemory:    memoryContext,
+		ConversationMemory: conversationContext,
+		ToolLessons:        resolved.ToolLessons,
 	}
 	engine.ConfirmFn = func(command string) bool { return s.confirm(ctx, run, command) }
 	engine.EventFn = func(event agent.Event) { s.onAgentEvent(run, event, config.APIKey) }
+	if recorder != nil {
+		engine.ObserveFileEdit = recorder.observe
+	}
 	s.mu.Unlock()
 	defer cancel()
 	defer close(run.done)
 
-	s.publish(Event{ChatID: id, Kind: "started", ProjectRules: ruleSources, WorkspaceMemory: memory})
+	s.publish(Event{ChatID: id, Kind: "started", QueueID: queueID, ProjectRules: ruleSources, WorkspaceMemory: memory})
 	runErr := engine.RunTurn(ctx, modelPrompt)
 	s.mu.Lock()
 	// New conversations may have reallocated the backing slice during streaming.
 	thread, _ = s.chat(id)
 	thread.History = engine.Messages
 	var checkpointErr error
+	result := TurnResult{Folder: recorder != nil}
 	if checkpoint.ID != "" {
 		pending := &thread.Checkpoints[len(thread.Checkpoints)-1]
 		checkpointErr = s.finishCheckpoint(thread, pending)
@@ -432,10 +563,25 @@ func (s *Service) SendWithReferences(id, prompt, modeName string, references []s
 			checkpointErr = fmt.Errorf("本轮文件检查点无法完成：%w", checkpointErr)
 		} else if pending.After != "" {
 			thread.Messages[messageIndex].Undoable = true
+			if raw, err := runGit(thread.Repository, "", "diff", "--numstat", "-z", "--no-renames", pending.Before, pending.After, "--"); err == nil {
+				if files, err := reviewFiles(raw); err == nil {
+					result.Files = len(files)
+				}
+			}
 			thread.workspaceFacts(workdir, true)
 		} else {
 			thread.Checkpoints = thread.Checkpoints[:len(thread.Checkpoints)-1]
 		}
+	}
+	if recorder != nil {
+		result.Files, checkpointErr = recorder.save(folderCheckpointPath(s.root, id, turnID))
+		result.Skipped = len(recorder.skipped)
+		if checkpointErr != nil {
+			result.Skipped += result.Files
+			result.Files = 0
+		}
+		thread.Messages[messageIndex].Undoable = result.Files > 0 && checkpointErr == nil
+		thread.workspaceFacts(workdir, true)
 	}
 	switch {
 	case errors.Is(runErr, context.Canceled):
@@ -449,6 +595,10 @@ func (s *Service) SendWithReferences(id, prompt, modeName string, references []s
 	}
 	duration := time.Since(started).Milliseconds()
 	thread.Messages[messageIndex].DurationMS = &duration
+	if mode == agent.ModeBuild {
+		result.Status = thread.RunState
+		thread.Messages[messageIndex].TurnResult = &result
+	}
 	s.active = nil
 	previousProjects := s.data.Projects
 	s.rememberToolLessons(engine.LearnedToolLessons)

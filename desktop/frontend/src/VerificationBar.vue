@@ -5,17 +5,18 @@ import CopyButton from './CopyButton.vue'
 import type { Verification } from './native'
 
 const props = defineProps<{ status: Verification; disabled: boolean; error: string }>()
-const emit = defineEmits<{ run: []; stop: []; configure: []; refresh: [] }>()
+const emit = defineEmits<{ run: [background: boolean]; stop: []; configure: []; refresh: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const labels: Record<string, string> = {
   pending: '未运行', running: '运行中', passed: '通过', failed: '失败', stale: '需重跑',
-  cancelled: '已取消', timeout: '超时', error: '运行出错',
+  cancelled: '已取消', timeout: '超时', error: '运行出错', blocked: '构建未通过',
 }
-const checkName = (id: string) => id === 'typecheck' ? '类型检查' : '测试'
+const names: Record<string, string> = { build: '构建', test: '测试', typecheck: '类型检查' }
+const checkName = (id: string) => names[id] || id
 const tone = (status: string) => status === 'passed' ? 'success' : ['failed', 'timeout', 'error'].includes(status) ? 'failure' : 'muted'
 
 const counts = computed(() => {
-  const phases = ['passed', 'failed', 'error', 'timeout', 'stale', 'cancelled', 'pending']
+  const phases = ['passed', 'failed', 'error', 'timeout', 'stale', 'cancelled', 'blocked', 'pending']
   return phases.flatMap(status => {
     const count = props.status.checks.filter(check => check.status === status).length
     return count ? [labels[status] + ' ' + count] : []
@@ -23,8 +24,10 @@ const counts = computed(() => {
 })
 const summary = computed(() => {
   if (props.status.running) {
+    if (props.status.background && props.status.changed) return '正在验证旧快照'
     const current = props.status.checks.find(check => check.status === 'running')
-    return current ? '正在运行' + checkName(current.id) : '正在准备检查'
+    const prefix = props.status.background ? '后台' : '正在'
+    return current ? prefix + '运行' + checkName(current.id) : prefix + '准备检查'
   }
   if (props.status.changed) return props.status.checks.some(check => check.result) ? '工作区已变化 · 需重跑' : '工作区已变化'
   return counts.value || '尚未配置'
@@ -41,7 +44,7 @@ const summary = computed(() => {
       </button>
       <button v-if="status.running" type="button" class="action outline" @click="emit('stop')">停止</button>
       <button v-else-if="status.changed" type="button" class="action outline" :disabled="disabled" @click="emit('refresh')">刷新 Diff</button>
-      <button v-else-if="status.checks.length" type="button" class="action outline" :disabled="disabled" @click="emit('run')">运行检查</button>
+      <button v-else-if="status.checks.length" type="button" class="action outline" :disabled="disabled" @click="emit('run', true)">后台验证</button>
       <button v-else type="button" class="action outline" :disabled="disabled" @click="emit('configure')">配置检查</button>
     </div>
     <p v-if="error" class="review-error failure" role="alert">{{ error }}</p>
@@ -70,6 +73,8 @@ const summary = computed(() => {
         </template>
       </article>
       <div class="actions">
+        <button v-if="status.checks.length && !status.changed" class="action outline" type="button" :disabled="status.running || disabled"
+          @click="dialog?.close(); emit('run', false)">在工作区运行</button>
         <button class="action outline" type="button" :disabled="status.running || disabled" @click="dialog?.close(); emit('configure')">编辑检查</button>
         <button class="action outline" type="button" @click="dialog?.close()">关闭</button>
       </div>

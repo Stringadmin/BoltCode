@@ -192,7 +192,7 @@ func TestModelTestUsesConfiguredProtocolAndKeepsSettings(t *testing.T) {
 	}
 }
 
-func TestStopKeepsWorktreeAndAllowsFollowUpAfterRestart(t *testing.T) {
+func TestStopKeepsWorktreeAndResumesAfterRestart(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("HOME", home)
@@ -211,6 +211,14 @@ func TestStopKeepsWorktreeAndAllowsFollowUpAfterRestart(t *testing.T) {
 		if requests.Add(1) == 1 {
 			toolResponse(w, "pending_command", "run_command", `{"command":"echo should-not-run"}`)
 			return
+		}
+		var request struct {
+			Messages []struct{ Role, Content string }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil || len(request.Messages) == 0 {
+			t.Errorf("missing continuation request: %v", err)
+		} else if last := request.Messages[len(request.Messages)-1]; last.Role != "user" || last.Content != continuationPrompt {
+			t.Errorf("model received the wrong continuation: %#v", last)
 		}
 		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"继续成功。\"}}]}\n\ndata: [DONE]\n\n")
 	}))
@@ -268,12 +276,24 @@ func TestStopKeepsWorktreeAndAllowsFollowUpAfterRestart(t *testing.T) {
 	if err != nil || !sameDirectory(worktree, service.worktree(chat.ID)) {
 		t.Fatalf("worktree not restored: %v", err)
 	}
-	if err := reopened.Send(chat.ID, "继续验证", "build"); err != nil {
+	if err := reopened.ResumeTask(chat.ID, "build"); err != nil {
 		t.Fatal(err)
 	}
 	current := reopened.State()
 	if current.Chats[0].RunState != "done" || requests.Load() != 2 {
 		t.Fatalf("follow-up did not complete: %#v", current.Chats[0])
+	}
+	if err := reopened.ResumeTask(chat.ID, "build"); err == nil {
+		t.Fatal("completed task could be resumed")
+	}
+	reloaded, err := New(stateDir, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	messages := reloaded.State().Chats[0].Messages
+	index := slices.IndexFunc(messages, func(message Message) bool { return message.Continuation })
+	if index < 0 || messages[index].Text != "" || messages[index].DurationMS == nil {
+		t.Fatalf("continuation marker missing or exposed its prompt: %#v", messages)
 	}
 }
 

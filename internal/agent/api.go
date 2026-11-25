@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -35,7 +36,14 @@ func (a *Agent) callAPI(system string) ([]byte, Usage, error) {
 	url := providerURL(a.Config)
 	mode := a.EffectiveMode()
 	system = system + "\n\n" + modeSystemInstructions(mode)
-	payload := buildPayloadForMode(a.Config, system, a.Messages, mode)
+	tools := ToolsForMode(mode)
+	if a.FolderWorkspace {
+		tools = slices.DeleteFunc(tools, func(tool map[string]interface{}) bool {
+			name, _ := tool["name"].(string)
+			return isGitTool(name)
+		})
+	}
+	payload := buildPayloadWithTools(a.Config, system, a.Messages, tools)
 
 	// Cancelable context so Ctrl+C can interrupt a long API call without
 	// killing the process. The cancel func is stored on the Agent so the
@@ -70,7 +78,7 @@ func (a *Agent) callAPI(system string) ([]byte, Usage, error) {
 				callID := missingToolOutputCallID(err)
 				if rebindLatestSingleToolCall(a.Messages, callID) {
 					repairedMissingToolOutput = true
-					payload = buildPayloadForMode(a.Config, system, a.Messages, mode)
+					payload = buildPayloadWithTools(a.Config, system, a.Messages, tools)
 					a.reportProtocolRepair(callID)
 					continue
 				}

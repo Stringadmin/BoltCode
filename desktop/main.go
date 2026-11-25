@@ -28,6 +28,7 @@ func main() {
 		Name:        "BoltCode",
 		Description: "BoltCode 桌面编程工作台",
 		Assets:      application.AssetOptions{Handler: application.BundledAssetFileServer(assets)},
+		Windows:     application.WindowsOptions{WebviewUserDataPath: filepath.Join(config, "BoltCode.exe")},
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID: "com.stringadmin.boltcode.desktop",
 			OnSecondInstanceLaunch: func(application.SecondInstanceData) {
@@ -40,7 +41,7 @@ func main() {
 	})
 	choose := func() (string, error) {
 		path, err := app.Dialog.OpenFile().
-			SetTitle("打开本地 Git 仓库").
+			SetTitle("打开项目文件夹").
 			CanChooseFiles(false).
 			CanChooseDirectories(true).
 			PromptForSingleSelection()

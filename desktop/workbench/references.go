@@ -39,13 +39,49 @@ func worktreeFiles(dir string, paths ...string) ([]string, error) {
 	return gitPaths(raw), err
 }
 
-// SearchFiles lists paths from the conversation's worktree, or from HEAD
-// while the conversation has yet to create its own worktree.
+func excludedFolderEntry(name string) bool {
+	switch strings.ToLower(name) {
+	case ".git", ".boltcode", "node_modules", ".venv":
+		return true
+	default:
+		return false
+	}
+}
+
+func folderFiles(workdir string) ([]string, error) {
+	root, err := os.OpenRoot(workdir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	var paths []string
+	err = fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			if name != "." && errors.Is(err, fs.ErrPermission) {
+				return nil
+			}
+			return err
+		}
+		if excludedFolderEntry(entry.Name()) {
+			if entry.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if entry.Type().IsRegular() {
+			paths = append(paths, name)
+		}
+		return nil
+	})
+	return paths, err
+}
+
+// SearchFiles lists paths from the conversation's folder, worktree, or HEAD.
 func (s *Service) SearchFiles(chatID, query string) ([]string, error) {
 	results := []string{}
 	s.mu.Lock()
 	repo := s.data.Repository
-	var thread storedChat
+	thread := storedChat{Chat: Chat{FolderWorkspace: s.data.FolderWorkspace}, Repository: repo}
 	if chatID != "" {
 		chat, err := s.chat(chatID)
 		if err != nil {
@@ -62,13 +98,16 @@ func (s *Service) SearchFiles(chatID, query string) ([]string, error) {
 	var paths []string
 	var err error
 	workdir := repo
-	if thread.Start != "" {
+	switch {
+	case thread.FolderWorkspace:
+		paths, err = folderFiles(thread.Repository)
+	case thread.Start != "":
 		workdir = s.worktree(thread.ID)
 		if err := validateWorktree(&thread, workdir); err != nil {
 			return results, err
 		}
 		paths, err = worktreeFiles(workdir)
-	} else {
+	default:
 		var raw []byte
 		raw, err = runGit(repo, "", "ls-tree", "-r", "--full-tree", "-z", "HEAD")
 		for _, entry := range gitPaths(raw) {
@@ -129,7 +168,7 @@ func (s *Service) SearchFiles(chatID, query string) ([]string, error) {
 	return visible, nil
 }
 
-func referencePrompt(workdir, prompt string, paths []string) (string, error) {
+func referencePrompt(workdir, prompt string, paths []string, folderWorkspace bool) (string, error) {
 	if len(paths) == 0 {
 		return prompt, nil
 	}
@@ -144,9 +183,13 @@ func referencePrompt(workdir, prompt string, paths []string) (string, error) {
 			return "", errors.New("请移除重复引用的文件")
 		}
 	}
-	available, err := worktreeFiles(workdir, paths...)
-	if err != nil {
-		return "", err
+	var available []string
+	if !folderWorkspace {
+		var err error
+		available, err = worktreeFiles(workdir, paths...)
+		if err != nil {
+			return "", err
+		}
 	}
 	root, err := os.OpenRoot(workdir)
 	if err != nil {
@@ -161,7 +204,11 @@ func referencePrompt(workdir, prompt string, paths []string) (string, error) {
 	refs := make([]reference, 0, len(paths))
 	total := 0
 	for _, name := range paths {
-		if !slices.Contains(available, name) {
+		if folderWorkspace {
+			if slices.ContainsFunc(strings.Split(name, "/"), excludedFolderEntry) {
+				return "", fmt.Errorf("本轮工作区没有可引用的文件 %q", name)
+			}
+		} else if !slices.Contains(available, name) {
 			return "", fmt.Errorf("本轮工作区没有可引用的文件 %q", name)
 		}
 		data, err := readReference(root, name)

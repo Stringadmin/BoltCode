@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch, watchEffect } from 'vue'
 import {
   Archive, ArchiveRestore, ArrowDown, ArrowUp, ArrowUpRight, AtSign, BrainCircuit, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Columns2,
-  FileCode2, Files, FolderOpen, GitBranch, History, Info, PanelLeftClose, PanelLeftOpen, PencilLine, Play,
+  Check, CornerUpLeft, FileCode2, Files, FolderOpen, GitBranch, History, Info, ListOrdered, PanelLeftClose, PanelLeftOpen, PencilLine, Play,
   Plus, Settings2, Shield, ShieldAlert, Square, Terminal, Trash2, X,
 } from '@lucide/vue'
 import ChatListItem from './ChatListItem.vue'
@@ -16,10 +16,12 @@ import UndoDialog from './UndoDialog.vue'
 import WindowControls from './WindowControls.vue'
 import WorkspaceMemoryList from './WorkspaceMemoryList.vue'
 import { applyAppearance, normalizeAppearance, type Appearance } from './appearance'
+import { afterDialogExit } from './motion'
 import { copyText, native, subscribe, type Approval, type Chat, type Repository, type State, type TurnEvent, type WorkspaceMemory } from './native'
 
 const appState = ref<State>({
   repository: '', name: '', chats: [], running: '', checking: '', recent: [], archivedProjects: [], providers: [], models: [], modelChannels: [], fullAccess: false,
+  folderWorkspace: false, backgroundChecking: false, checkRunId: '',
   projectChecks: { test: '', typecheck: '' },
   model: { id: '', label: '', provider: 'anthropic', name: '', baseURL: '', ready: false, hasKey: false },
 })
@@ -27,6 +29,19 @@ const selected = ref('')
 const prompt = ref('')
 const references = ref<string[]>([])
 const mode = ref('build')
+interface QueuedMessage {
+  id: string
+  text: string
+  mode: string
+  references: string[]
+}
+type TurnRequest = QueuedMessage | { continuation: true; mode: string }
+const messageQueues = ref<Record<string, QueuedMessage[]>>({})
+const autoSendChat = ref('')
+const dispatching = ref('')
+const editingQueued = ref<{ id: string; text: string }>()
+const queueEditor = ref<HTMLTextAreaElement[]>([])
+const preparing = ref(false)
 const initializing = ref(true)
 const choosing = ref(false)
 const localRun = ref('')
@@ -74,7 +89,6 @@ const managing = ref(false)
 
 let stopEvents: (() => void) | undefined
 let fetchVersion = 0
-let runQueued = false
 let incoming = ''
 let frame = 0
 let renameID = ''
@@ -84,6 +98,7 @@ let toastTimer: ReturnType<typeof setTimeout> | undefined
 let memoryRequest = 0
 
 const chat = computed(() => appState.value.chats.find((item) => item.id === selected.value))
+const folderWorkspace = computed(() => chat.value ? !!chat.value.folderWorkspace : appState.value.folderWorkspace)
 const projectRules = computed(() => chat.value?.messages?.findLast(message => message.role === 'user')?.projectRules || [])
 const modelGroups = computed(() => {
   const known = new Map(appState.value.modelChannels.map(channel => [channel.id, channel.label]))
@@ -103,16 +118,25 @@ const activeChats = computed(() => appState.value.chats.filter((item) => !item.a
 const archivedChats = computed(() => appState.value.chats.filter((item) => item.archived))
 const running = computed(() => localRun.value || appState.value.running)
 const currentRunning = computed(() => running.value !== '' && running.value === selected.value)
-const controlsBusy = computed(() => initializing.value || !!running.value || !!appState.value.checking || updatingAccess.value || switchingModel.value || managing.value)
+const actionBusy = computed(() => initializing.value || updatingAccess.value || switchingModel.value || managing.value || preparing.value)
+const foregroundCheck = computed(() => !!appState.value.checking && !appState.value.backgroundChecking)
+const controlsBusy = computed(() => actionBusy.value || !!appState.value.checking || !!running.value)
+const composerBlocked = computed(() => actionBusy.value || foregroundCheck.value || choosing.value || (!!running.value && !currentRunning.value))
+const queuedMessages = computed(() => messageQueues.value[queueKey()] || [])
+const waitingMessages = computed(() => queuedMessages.value.filter(item => item.id !== dispatching.value))
+const queuePaused = computed(() => autoSendChat.value !== selected.value)
+const willQueue = computed(() => currentRunning.value || queuedMessages.value.length > 0)
 const hasThread = computed(() => !!chat.value?.messages?.length || currentRunning.value)
-const canContinue = computed(() => !running.value && !appState.value.checking && !chat.value?.merged && !chat.value?.archived &&
+const canContinue = computed(() => !running.value && !foregroundCheck.value && !chat.value?.merged && !chat.value?.archived &&
   ['failed', 'interrupted'].includes(chat.value?.runState || ''))
 const activeThread = computed(() => appState.value.chats.find((item) => item.id === running.value))
 const sidebarCompact = computed(() => sidebarPreference.value ? sidebarPreference.value === 'compact' : viewportWidth.value < 730)
 const reviewOverlay = computed(() => reviewOpen.value && !reviewExpanded.value && viewportWidth.value <= 980)
 const reviewSplit = computed(() => reviewOpen.value && !reviewExpanded.value && !reviewOverlay.value)
 const sessionStatus = computed(() => {
-  if (chat.value && appState.value.checking === chat.value.id) return { label: '验证中', tone: 'running' }
+  if (chat.value && appState.value.checking === chat.value.id && !currentRunning.value) {
+    return { label: appState.value.backgroundChecking ? '后台验证中' : '验证中', tone: 'running' }
+  }
   if (currentRunning.value) return approval.value
     ? { label: '待确认', tone: 'attention' }
     : { label: '运行中', tone: 'running' }
@@ -181,6 +205,43 @@ function draftKey(repo = appState.value.repository, id = selected.value) {
   return 'draft:' + repo + '|' + id
 }
 
+function queueKey(repo = appState.value.repository, id = selected.value) {
+  return 'queue:' + draftKey(repo, id)
+}
+
+function saveQueue(key: string, messages: QueuedMessage[]) {
+  messageQueues.value[key] = messages
+  writePreference(key, messages.length ? JSON.stringify(messages) : '')
+}
+
+function loadQueue(entry: Chat) {
+  const key = queueKey(appState.value.repository, entry.id)
+  if (messageQueues.value[key]) return
+  try {
+    const value: unknown = JSON.parse(readPreference(key))
+    if (!Array.isArray(value)) return
+    messageQueues.value[key] = value.filter((item): item is QueuedMessage =>
+      item && typeof item.id === 'string' && typeof item.text === 'string' && !!item.text.trim() &&
+      ['build', 'plan', 'ask'].includes(item.mode) && Array.isArray(item.references) &&
+      item.references.every((path: unknown) => typeof path === 'string'))
+    reconcileQueue(entry)
+  } catch { /* Ignore malformed local storage. */ }
+}
+
+function removeQueued(key: string, id: string) {
+  const items = messageQueues.value[key]
+  if (items?.some(item => item.id === id)) saveQueue(key, items.filter(item => item.id !== id))
+}
+
+function reconcileQueue(entry: Chat) {
+  const key = queueKey(appState.value.repository, entry.id)
+  const items = messageQueues.value[key]
+  if (!items?.length) return
+  const accepted = new Set(entry.messages?.map(message => message.queueId).filter(Boolean))
+  const remaining = items.filter(item => !accepted.has(item.id))
+  if (remaining.length !== items.length) saveQueue(key, remaining)
+}
+
 function rememberDraft(event?: Event) {
   const value = event ? (event.target as HTMLTextAreaElement).value : prompt.value
   writePreference(draftKey(), value)
@@ -241,7 +302,7 @@ async function undoRestored() {
   closeReview()
   try {
     await refresh()
-    showToast('已撤回本轮工作区改动', 'success')
+    showToast(chat.value?.folderWorkspace ? '已恢复所选文件' : '已撤回本轮工作区改动', 'success')
   } catch (cause) {
     report(cause)
   }
@@ -254,6 +315,7 @@ async function refresh() {
   const changedRepository = next.repository !== appState.value.repository
   if (changedRepository) archivedOpen.value = false
   appState.value = next
+  for (const entry of next.chats) reconcileQueue(entry)
   if (changedRepository || !next.chats.some((item) => item.id === selected.value)) {
     const remembered = readPreference('selected:' + next.repository)
     const target = next.chats.find((item) => item.id === remembered)?.id || activeChats.value[0]?.id || ''
@@ -264,8 +326,10 @@ async function refresh() {
 
 function selectChat(id: string) {
   closeThreadMenu()
+  if (selected.value !== id) editingQueued.value = undefined
   selected.value = id
   if (chat.value?.archived) archivedOpen.value = true
+  if (chat.value) loadQueue(chat.value)
   writePreference('selected:' + appState.value.repository, id)
   prompt.value = readPreference(draftKey())
   references.value = restoreReferences(draftKey())
@@ -285,7 +349,7 @@ async function chooseRepository(path?: string) {
   try {
     if (path) await native('OpenRecent', path)
     else if (!await native<boolean>('ChooseRepository')) {
-      showToast('已取消选择仓库')
+      showToast('已取消选择文件夹')
       return
     }
     await refresh()
@@ -312,7 +376,7 @@ async function createChat() {
 }
 
 async function newChat() {
-  if (managing.value || removalDialog.value?.open) return
+  if (preparing.value || managing.value || removalDialog.value?.open) return
   try {
     await createChat()
     await nextTick()
@@ -333,7 +397,7 @@ function openProjectSettings() {
 }
 
 async function archiveProject(path: string) {
-  if (controlsBusy.value || choosing.value || runQueued) return
+  if (controlsBusy.value || choosing.value) return
   managing.value = true
   try {
     await native('ArchiveProject', path)
@@ -413,69 +477,190 @@ async function setAccess(enabled: boolean) {
   }
 }
 
-async function submit(continuation?: string) {
-  const text = continuation || prompt.value.trim()
-  if (!text || controlsBusy.value || runQueued || chat.value?.merged || chat.value?.archived) return
-  runQueued = true
+function clearMessageDraft(key: string) {
+  writePreference(key, '')
+  writePreference('refs:' + key, '')
+  if (key !== draftKey()) return
+  prompt.value = ''
+  references.value = []
+  fileMentions.value?.dismiss()
+}
+
+function enqueue(entry: Chat, item: QueuedMessage, oldDraft: string) {
+  const key = queueKey(appState.value.repository, entry.id)
+  const existing = messageQueues.value[key] || []
+  saveQueue(key, [...existing, item])
+  clearMessageDraft(oldDraft)
+  // A paused queue needs an explicit resume, including when a prior run failed.
+  if (!existing.length && !(currentRunning.value && stopped.value)) autoSendChat.value = entry.id
+}
+
+function editQueued(item: QueuedMessage) {
+  if (item.id === dispatching.value) return
+  editingQueued.value = { id: item.id, text: item.text }
+  void nextTick(() => queueEditor.value[0]?.focus())
+}
+
+function saveQueuedEdit() {
+  const edit = editingQueued.value
+  if (!edit?.text.trim()) return
+  saveQueue(queueKey(), queuedMessages.value.map(item => item.id === edit.id ? { ...item, text: edit.text.trim() } : item))
+  editingQueued.value = undefined
+}
+
+function retractQueued(item: QueuedMessage) {
+  if (item.id === dispatching.value) return
+  if (prompt.value.trim() || references.value.length) {
+    showToast('输入框已有草稿。可先处理草稿，或直接编辑排队消息。')
+    return
+  }
+  if (editingQueued.value?.id === item.id) editingQueued.value = undefined
+  removeQueued(queueKey(), item.id)
+  fillComposer(item)
+  void nextTick(() => editor.value?.focus())
+}
+
+function fillComposer(item: QueuedMessage) {
+  prompt.value = item.text
+  references.value = [...item.references]
+  mode.value = item.mode
+  rememberDraft()
+  rememberReferences()
+}
+
+function resumeQueue() {
+  if (!chat.value || running.value || composerBlocked.value) return
+  if (!appState.value.model.ready) {
+    openSettings('models')
+    return
+  }
+  autoSendChat.value = chat.value.id
+}
+
+function prioritizeQueued(item: QueuedMessage) {
+  if (!chat.value || composerBlocked.value || editingQueued.value || item.id === dispatching.value) return
+  const items = queuedMessages.value
+  const sending = items.filter(entry => entry.id === dispatching.value)
+  saveQueue(queueKey(), [...sending, item, ...items.filter(entry => entry.id !== item.id && entry.id !== dispatching.value)])
+  if (!appState.value.model.ready) {
+    openSettings('models')
+    return
+  }
+  autoSendChat.value = chat.value.id
+}
+
+function settleQueue(id: string, runState?: Chat['runState'], failed = false) {
+  if (failed || (runState !== 'done' && !(stopped.value && runState === 'interrupted'))) {
+    if (autoSendChat.value === id) autoSendChat.value = ''
+    return
+  }
+  if (stopped.value && messageQueues.value[queueKey(appState.value.repository, id)]?.length) autoSendChat.value = id
+}
+
+async function submit() {
+  const text = prompt.value.trim()
+  if (!text || composerBlocked.value || chat.value?.merged || chat.value?.archived) return
   const oldDraft = draftKey()
-  const requestedFiles = continuation ? [] : [...references.value]
+  const item = {
+    id: crypto.randomUUID(), text, mode: mode.value,
+    references: [...references.value],
+  }
+  if (chat.value && currentRunning.value) {
+    enqueue(chat.value, item, oldDraft)
+    return
+  }
+  preparing.value = true
   try {
     if (!appState.value.repository) await chooseRepository()
     if (!appState.value.repository) return
     if (!appState.value.model.ready) {
-      if (!continuation && !prompt.value) {
+      if (!prompt.value) {
         prompt.value = text
+        references.value = item.references
         rememberDraft()
-        if (oldDraft !== draftKey()) writePreference(oldDraft, '')
+        rememberReferences()
+        if (oldDraft !== draftKey()) clearMessageDraft(oldDraft)
       }
+      preparing.value = false
       openSettings('models')
       return
     }
     if (!chat.value) await createChat()
     const entry = chat.value
-    if (!entry) return
-    const previousCount = entry.messages?.length || 0
-    closeReview()
-    fileMentions.value?.dismiss()
-    if (!continuation) {
-      prompt.value = ''
-      references.value = []
-      rememberDraft()
-      rememberReferences()
-      writePreference(oldDraft, '')
-      writePreference('refs:' + oldDraft, '')
+    if (!entry || entry.merged || entry.archived) return
+    if (queuedMessages.value.length) {
+      enqueue(entry, item, oldDraft)
+      return
     }
-    localRun.value = entry.id
-    stopped.value = false
-    followLatest.value = true
-    if (!entry.messages?.length && entry.title === '新对话') entry.title = [...text.split(/\s+/).join(' ')].slice(0, 30).join('')
-    ;(entry.messages ??= []).push({ role: 'user', text, references: requestedFiles })
-    phase.value = entry.branch ? phases.Thinking : '正在初始化工作区'
-    try {
-      await native('SendWithReferences', entry.id, text, mode.value, requestedFiles)
-    } catch (cause) {
-      await refresh()
-      const updated = appState.value.chats.find((item) => item.id === entry.id)
-      if (updated?.messages?.at(-1)?.role !== 'error') report(cause)
-      if (!continuation && selected.value === entry.id && (updated?.messages?.length || 0) <= previousCount) {
-        prompt.value = text
-        references.value = requestedFiles
-        rememberDraft()
-        rememberReferences()
-      }
-    } finally {
-      localRun.value = ''
-      phase.value = ''
-      resetStream()
-      approval.value = undefined
-      await refresh()
-    }
+    clearMessageDraft(oldDraft)
+    void sendTurn(entry, item, true)
   } catch (cause) {
     report(cause)
   } finally {
-    runQueued = false
+    preparing.value = false
   }
 }
+
+async function sendTurn(entry: Chat, request: TurnRequest, restoreDraftOnRejection = false) {
+  const item = 'id' in request ? request : undefined
+  const repository = appState.value.repository
+  localRun.value = entry.id
+  dispatching.value = item?.id || ''
+  stopped.value = false
+  if (selected.value === entry.id) {
+    closeReview()
+    fileMentions.value?.dismiss()
+    followLatest.value = true
+  }
+  if (item && !entry.messages?.length && entry.title === '新对话') entry.title = [...item.text.split(/\s+/).join(' ')].slice(0, 30).join('')
+  ;(entry.messages ??= []).push(item
+    ? { role: 'user', text: item.text, references: item.references, queueId: item.id }
+    : { role: 'user', text: '', continuation: true })
+  phase.value = !item || entry.folderWorkspace || entry.branch ? phases.Thinking : '正在初始化工作区'
+  let failure: unknown
+  try {
+    if (item) await native('SendQueuedMessage', entry.id, item.text, item.mode, item.references, item.id)
+    else await native('ResumeTask', entry.id, request.mode)
+  } catch (cause) {
+    failure = cause
+  }
+  try {
+    await refresh()
+    const updated = appState.value.chats.find(chat => chat.id === entry.id)
+    settleQueue(entry.id, updated?.runState, !!failure)
+    if (failure && updated?.messages?.at(-1)?.role !== 'error') report(failure)
+    if (failure && item && restoreDraftOnRejection && !updated?.messages?.some(message => message.queueId === item.id)) {
+      if (selected.value === entry.id && !prompt.value.trim() && !references.value.length) {
+        fillComposer(item)
+      } else {
+        const key = queueKey(repository, entry.id)
+        saveQueue(key, [item, ...(messageQueues.value[key] || [])])
+      }
+    }
+  } catch (cause) {
+    autoSendChat.value = ''
+    report(failure || cause)
+  } finally {
+    dispatching.value = ''
+    localRun.value = ''
+    phase.value = ''
+    resetStream()
+    approval.value = undefined
+  }
+}
+
+watchEffect(() => {
+  const id = autoSendChat.value
+  if (!id || running.value || actionBusy.value || foregroundCheck.value || choosing.value || !appState.value.model.ready) return
+  const entry = appState.value.chats.find(chat => chat.id === id)
+  const next = messageQueues.value[queueKey(appState.value.repository, id)]?.[0]
+  if (!entry || entry.archived || entry.merged || !next) {
+    autoSendChat.value = ''
+    return
+  }
+  if (selected.value === id && editingQueued.value) return
+  void sendTurn(entry, next)
+}, { flush: 'post' })
 
 async function stop() {
   if (!running.value || stopped.value) return
@@ -511,12 +696,21 @@ function onTurn(event: TurnEvent) {
   switch (event.kind) {
     case 'checks_started':
       appState.value.checking = event.chatId
+      appState.value.backgroundChecking = !!event.background
+      appState.value.checkRunId = event.checkRunId || ''
       break
     case 'checks_finished':
-      if (appState.value.checking === event.chatId) appState.value.checking = ''
+      if (appState.value.checking === event.chatId && appState.value.checkRunId === (event.checkRunId || '')) {
+        appState.value.checking = ''
+        appState.value.backgroundChecking = false
+        appState.value.checkRunId = ''
+      }
+      if (event.background && event.text) showToast(event.text, event.failed ? 'error' : 'info')
+      if (!running.value) void refresh().catch(report)
       break
     case 'started':
       appState.value.running = event.chatId
+      if (event.queueId) removeQueued(queueKey(appState.value.repository, event.chatId), event.queueId)
       const message = entry.messages?.findLast(item => item.role === 'user')
       if (message) {
         message.projectRules = event.projectRules
@@ -524,13 +718,13 @@ function onTurn(event: TurnEvent) {
       }
       break
     case 'finished':
-      appState.value.running = ''
+      if (localRun.value) appState.value.running = ''
       phase.value = ''
       const completed = entry.messages?.findLast(item => item.role === 'user')
       if (completed) completed.durationMs = event.durationMs
       resetStream()
       approval.value = undefined
-      if (!localRun.value) void refresh().catch(report)
+      if (!localRun.value) void settleReconnectedTurn(event.chatId)
       break
     case 'phase':
       phase.value = phases[event.text || ''] || 'Agent 执行中'
@@ -557,6 +751,20 @@ function onTurn(event: TurnEvent) {
     case 'confirmed':
       if (approval.value?.id === event.prompt?.id) approval.value = undefined
       break
+  }
+}
+
+async function settleReconnectedTurn(id: string) {
+  localRun.value = id
+  try {
+    await refresh()
+    settleQueue(id, appState.value.chats.find(entry => entry.id === id)?.runState)
+  } catch (cause) {
+    autoSendChat.value = ''
+    appState.value.running = ''
+    report(cause)
+  } finally {
+    localRun.value = ''
   }
 }
 
@@ -587,9 +795,9 @@ async function loadWorkspaceMemory() {
   const menu = memoryMenu.value
   const id = selected.value
   const request = ++memoryRequest
+  if (!menu?.open || !id) return
   workspaceMemory.value = undefined
   memoryError.value = ''
-  if (!menu?.open || !id) return
   fileMentions.value?.dismiss()
   try {
     const data = await native<WorkspaceMemory>('ReadWorkspaceMemory', id)
@@ -600,7 +808,7 @@ async function loadWorkspaceMemory() {
 }
 
 async function openThreadMenu(event: MouseEvent | KeyboardEvent, item: Chat) {
-  if (controlsBusy.value || choosing.value || runQueued) return
+  if (controlsBusy.value || choosing.value) return
   const anchor = event.currentTarget
   if (!(anchor instanceof HTMLElement)) return
   const rect = anchor.getBoundingClientRect()
@@ -639,7 +847,7 @@ function threadMenuKey(event: KeyboardEvent) {
 }
 
 async function setArchived(item: Chat, archived: boolean) {
-  if (controlsBusy.value || choosing.value || runQueued) return
+  if (controlsBusy.value || choosing.value) return
   closeThreadMenu()
   managing.value = true
   try {
@@ -672,9 +880,13 @@ async function showRemovalDialog(target: NonNullable<typeof removalTarget.value>
 }
 
 function clearProjectDrafts(repository: string) {
+  const queuePrefix = queueKey(repository, '')
+  for (const key of Object.keys(messageQueues.value)) {
+    if (key.startsWith(queuePrefix)) delete messageQueues.value[key]
+  }
   try {
     const key = draftKey(repository, '')
-    const prefixes = ['boltcode:' + key, 'boltcode:refs:' + key]
+    const prefixes = ['boltcode:' + key, 'boltcode:refs:' + key, 'boltcode:' + queuePrefix]
     for (const key of Object.keys(localStorage)) {
       if (prefixes.some((prefix) => key.startsWith(prefix))) localStorage.removeItem(key)
     }
@@ -684,7 +896,7 @@ function clearProjectDrafts(repository: string) {
 
 async function removeRecords() {
   const target = removalTarget.value
-  if (!target || controlsBusy.value || choosing.value || runQueued) return
+  if (!target || controlsBusy.value || choosing.value) return
   removalError.value = ''
   managing.value = true
   try {
@@ -693,6 +905,7 @@ async function removeRecords() {
       await native('DeleteChat', target.id)
       writePreference(key, '')
       writePreference('refs:' + key, '')
+      saveQueue(queueKey(appState.value.repository, target.id), [])
     } else {
       const deleteRecords = deleteProjectRecords.value
       await native('RemoveProject', target.id, deleteRecords)
@@ -729,7 +942,7 @@ function closeOverlay(event: KeyboardEvent) {
 }
 
 function openReview(event?: MouseEvent) {
-  if (!chat.value || running.value) return
+  if (!chat.value?.branch || running.value) return
   const trigger = event?.currentTarget
   reviewAnchor = trigger instanceof HTMLElement ? trigger : undefined
   reviewChat.value = chat.value.id
@@ -737,9 +950,10 @@ function openReview(event?: MouseEvent) {
 }
 
 async function copyWorkspace() {
-  if (!chat.value) return
   try {
-    await copyText(await native<string>('WorktreePath', chat.value.id))
+    const path = chat.value ? await native<string>('WorktreePath', chat.value.id) : appState.value.repository
+    if (!path) return
+    await copyText(path)
     showToast('已复制工作区路径', 'success')
   } catch (cause) {
     report(cause)
@@ -779,8 +993,12 @@ function jumpLatest() {
 }
 
 function resume() {
-  if (!canContinue.value) return
-  void submit('请检查当前工作区的进度并继续上次未完成的任务。保留已有改动，避免重复执行已完成的操作。')
+  if (!chat.value || !canContinue.value || composerBlocked.value) return
+  if (!appState.value.model.ready) {
+    openSettings('models')
+    return
+  }
+  void sendTurn(chat.value, { continuation: true, mode: mode.value })
 }
 
 function editorKey(event: KeyboardEvent) {
@@ -816,7 +1034,7 @@ watch(editor, (element) => {
   resizeEditor()
 }, { flush: 'post' })
 
-watch([() => chat.value?.messages?.length, currentRunning, phase, streaming, approval], () => {
+watch([() => chat.value?.messages?.length, () => waitingMessages.value.length, currentRunning, phase, streaming, approval], () => {
   if (followLatest.value) jumpLatest()
 }, { flush: 'post' })
 
@@ -847,7 +1065,7 @@ onUnmounted(() => {
     @keydown.esc="closeOverlay" @keydown.ctrl.n.prevent="newChat" @keydown.ctrl.o.prevent="chooseRepository()">
     <aside class="sidebar" aria-label="对话导航">
       <div class="sidebar-header">
-        <div class="brand window-drag" @dblclick="windowControls?.toggleMaximise()"><img src="/icon.png" alt="" draggable="false"><strong>BoltCode</strong></div>
+        <div class="brand window-drag" @dblclick="windowControls?.toggleMaximise()"><img src="/icon.png" alt="" draggable="false"><strong :aria-hidden="sidebarCompact">BoltCode</strong></div>
         <button class="quiet-icon sidebar-toggle" type="button" :aria-expanded="!sidebarCompact"
           :aria-label="sidebarCompact ? '展开侧栏' : '收起侧栏'"
           :title="sidebarCompact ? '展开侧栏' : '收起侧栏'" @click="toggleSidebar">
@@ -861,7 +1079,7 @@ onUnmounted(() => {
           <ChevronDown />
         </summary>
         <div class="project-menu">
-          <button type="button" :disabled="controlsBusy || choosing" @click="chooseRepository()"><FolderOpen /> 打开 Git 仓库…</button>
+          <button type="button" :disabled="controlsBusy || choosing" @click="chooseRepository()"><FolderOpen /> 打开文件夹…</button>
           <button type="button" :disabled="controlsBusy" @click="openProjectSettings"><Settings2 /> 项目设置</button>
           <div v-if="appState.recent.length" class="project-history">
             <span>最近打开</span>
@@ -921,6 +1139,11 @@ onUnmounted(() => {
           <button class="action outline review-toggle" :aria-expanded="reviewOpen" aria-controls="changes-drawer" aria-label="改动审查"
             title="改动审查" :disabled="!!running" @click="reviewOpen ? closeReview(true) : openReview($event)"><Columns2 /><span>改动</span></button>
         </div>
+        <div v-else-if="folderWorkspace" class="session-actions">
+          <button class="branch" type="button" title="直接编辑项目文件夹 · 点击复制路径" aria-label="复制项目文件夹路径" @click="copyWorkspace">
+            <FolderOpen /><span>本地文件夹</span>
+          </button>
+        </div>
         <WindowControls ref="windowControls" @error="report" />
       </header>
       <div class="body" :class="{ 'with-review': reviewOpen, 'review-expanded': reviewExpanded, 'review-resizing': reviewResizing }"
@@ -939,13 +1162,13 @@ onUnmounted(() => {
                 <h2 v-if="!appState.repository">打开一个项目</h2>
                 <h2 v-else-if="!appState.model.ready">配置编程模型</h2>
                 <h2 v-else>开始一条开发对话</h2>
-                <p v-if="!appState.repository">从本地 Git 仓库开始。</p>
-                <p v-else-if="appState.model.ready">{{ appState.name }}</p>
-                <button v-if="!appState.repository" class="action primary" :disabled="choosing" @click="chooseRepository()"><FolderOpen /> 打开 Git 仓库</button>
+                <p v-if="!appState.repository">可以选择空文件夹或 Git 仓库。</p>
+                <p v-else-if="appState.model.ready">{{ folderWorkspace ? '构建时直接修改所选文件夹' : appState.name }}</p>
+                <button v-if="!appState.repository" class="action primary" :disabled="choosing" @click="chooseRepository()"><FolderOpen /> 打开文件夹</button>
                 <button v-else-if="!appState.model.ready" class="action primary" @click="openSettings('models')"><Settings2 /> 配置模型</button>
               </div>
               <ChatMessages v-else :key="chat?.id || ''" :messages="chat?.messages || []" :running="currentRunning" :streaming="currentRunning ? streaming : ''"
-                :can-undo="!running && !appState.checking && !chat?.merged && !chat?.archived" @undo="previewUndo" />
+                :can-undo="!running && !appState.checking && !chat?.merged && !chat?.archived" @undo="previewUndo" @review="openReview" />
               <p v-if="currentRunning && phase && !streaming && !approval" class="thinking" role="status">
                 <span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>{{ phase }}</span>
               </p>
@@ -974,6 +1197,34 @@ onUnmounted(() => {
             <button v-else-if="approval && activeThread" class="action outline pending-approval" type="button" @click="selectChat(activeThread.id)">
               <Terminal /> {{ activeThread.title }} · 等待命令确认 <ArrowUpRight />
             </button>
+            <section v-if="waitingMessages.length && !chat?.archived && !chat?.merged" class="message-queue" aria-label="待发送消息">
+              <div class="message-queue-heading">
+                <span aria-live="polite"><ListOrdered /> 待发送 <small>{{ waitingMessages.length }}</small></span>
+                <button v-if="queuePaused" type="button" class="action queue-resume" :disabled="!!running || composerBlocked || !!editingQueued"
+                  @click="resumeQueue"><Play /> 继续发送</button>
+              </div>
+              <ol>
+                <li v-for="item in waitingMessages" :key="item.id" class="queued-message">
+                  <template v-if="editingQueued?.id === item.id">
+                    <textarea ref="queueEditor" v-model="editingQueued.text" rows="2" aria-label="编辑待发送消息"
+                      @keydown.esc.stop.prevent="editingQueued = undefined"></textarea>
+                    <button class="quiet-icon" type="button" aria-label="保存修改" title="保存修改" :disabled="!editingQueued.text.trim()" @click="saveQueuedEdit"><Check /></button>
+                    <button class="quiet-icon" type="button" aria-label="取消编辑" title="取消编辑" @click="editingQueued = undefined"><X /></button>
+                  </template>
+                  <template v-else>
+                    <div class="queued-content">
+                      <span class="queued-text" :title="item.text">{{ item.text }}</span>
+                      <span v-if="item.references.length" class="queued-files" :title="item.references.join('\n')"
+                        :aria-label="item.references.length + ' 个引用文件'"><Files />{{ item.references.length }}</span>
+                    </div>
+                    <button class="quiet-icon" type="button" aria-label="编辑排队消息" title="编辑排队消息" @click="editQueued(item)"><PencilLine /></button>
+                    <button class="quiet-icon" type="button" aria-label="退回输入框" title="退回输入框" @click="retractQueued(item)"><CornerUpLeft /></button>
+                    <button class="quiet-icon" type="button" aria-label="优先发送" :title="running ? '提到队首，当前轮结束后发送' : '优先发送这条消息'"
+                      :disabled="composerBlocked || !!editingQueued" @click="prioritizeQueued(item)"><ArrowUp /></button>
+                  </template>
+                </li>
+              </ol>
+            </section>
             <div v-if="chat?.archived" class="composer archive-state"><Archive /> 已归档
               <button class="action outline" type="button" :disabled="controlsBusy" @click="setArchived(chat, false)"><ArchiveRestore /> 移出归档</button>
             </div>
@@ -986,7 +1237,7 @@ onUnmounted(() => {
                 </li>
               </ul>
               <textarea ref="editor" v-model="prompt" rows="2" aria-label="给 BoltCode 发消息" placeholder="描述你想做的改动…"
-                :disabled="initializing" aria-autocomplete="list" aria-haspopup="listbox"
+                :disabled="initializing || preparing" aria-autocomplete="list" aria-haspopup="listbox"
                 :aria-controls="fileMentions?.open ? 'reference-options' : undefined"
                 :aria-activedescendant="fileMentions?.open && fileMentions.hasOptions() ? 'reference-option-' + fileMentions.active : undefined"
                 @input="onEditorInput" @click="fileMentions?.update()" @blur="fileMentions?.dismiss()"
@@ -998,13 +1249,14 @@ onUnmounted(() => {
                 <button class="mention-toggle" type="button" aria-label="引用工作区文件" title="引用工作区文件 · @"
                   :aria-expanded="fileMentions?.open || false" :disabled="!appState.repository || initializing || references.length >= 6"
                   @click="insertReferenceTrigger"><AtSign /></button>
-                <details v-if="chat?.branch && !controlsBusy" ref="memoryMenu" class="workspace-memory-menu" @toggle="loadWorkspaceMemory">
+                <details v-if="(chat?.branch || chat?.folderWorkspace) && !controlsBusy" ref="memoryMenu" class="workspace-memory-menu" @toggle="loadWorkspaceMemory">
                   <summary class="mention-toggle" aria-label="工作区记忆" title="工作区记忆"><History /></summary>
                   <div class="workspace-memory-popover">
                     <strong>工作区记忆</strong>
                     <p v-if="memoryError" class="memory-empty" role="status">{{ memoryError }}</p>
                     <p v-else-if="!workspaceMemory" class="memory-empty" role="status">正在核对…</p>
-                    <p v-else-if="!workspaceMemory.facts?.length && !workspaceMemory.checks?.length && !workspaceMemory.toolLessons?.length" class="memory-empty">暂无可核对的项目记忆</p>
+                    <p v-else-if="!workspaceMemory.facts?.length && !workspaceMemory.checks?.length && !workspaceMemory.toolLessons?.length && !workspaceMemory.notes?.length"
+                      class="memory-empty">这条对话暂无记忆。</p>
                     <WorkspaceMemoryList v-else :memory="workspaceMemory" />
                   </div>
                 </details>
@@ -1027,9 +1279,12 @@ onUnmounted(() => {
                   <ShieldAlert v-if="appState.fullAccess" /><Shield v-else />
                   <span>{{ appState.fullAccess ? '完全访问' : '限制访问' }}</span>
                 </button>
-                <button v-if="currentRunning" class="send stop" type="button" :disabled="stopped" aria-label="停止" title="停止" @click="stop"><Square /></button>
-                <button v-else class="send" type="submit" :disabled="!prompt.trim() || controlsBusy"
-                  aria-label="发送消息" title="Enter 发送 · Shift+Enter 换行"><ArrowUp /></button>
+                <div class="send-actions">
+                  <button v-if="currentRunning" class="send stop" type="button" :disabled="stopped" aria-label="停止" title="停止" @click="stop"><Square /></button>
+                  <button v-if="!currentRunning || prompt.trim()" class="send" type="submit" :disabled="!prompt.trim() || composerBlocked"
+                    :aria-label="willQueue ? '加入发送队列' : '发送消息'"
+                    :title="willQueue ? 'Enter 加入队列 · Shift+Enter 换行' : 'Enter 发送 · Shift+Enter 换行'"><ArrowUp /></button>
+                </div>
               </div>
             </form>
             <div v-else class="composer resolved"><CircleCheck /> 已合并到 {{ chat.base }} <button class="action outline" @click="newChat"><Plus /> 新对话</button></div>
@@ -1042,7 +1297,7 @@ onUnmounted(() => {
         <Transition name="drawer">
           <ReviewPanel v-if="chat && reviewChat === chat.id" v-show="reviewOpen" :key="chat.id" :open="reviewOpen"
             :chat-id="chat.id" :merged="chat.merged" :archived="!!chat.archived" :expanded="reviewExpanded"
-            :project-checks="appState.projectChecks" @configure="openProjectSettings"
+            :project-checks="appState.projectChecks" :check-run-id="appState.checkRunId" :agent-busy="!!running" @configure="openProjectSettings"
             @close="closeReview(true)" @expand="reviewExpanded = !reviewExpanded" @merged="refresh().catch(report)" />
         </Transition>
         <ReviewDivider v-if="reviewSplit" v-model="reviewWidth" @resizing="reviewResizing = $event" @save="saveReviewWidth" />
@@ -1051,24 +1306,26 @@ onUnmounted(() => {
     <SettingsDialog ref="settings" :state="appState" :rules="projectRules" :appearance="appearance"
       @saved="modelSaved" @access="toggleAccess" @archive="archiveProject" @appearance="saveAppearance" />
     <UndoDialog ref="undoDialog" @restored="undoRestored" />
-    <div v-if="threadMenu" ref="threadMenuElement" class="thread-menu" role="menu" :aria-label="threadMenu.chat.title"
-      :style="{ left: threadMenu.x + 'px', top: threadMenu.y + 'px' }" @keydown="threadMenuKey">
-      <button type="button" role="menuitem" :disabled="controlsBusy" @click="setArchived(threadMenu.chat, !threadMenu.chat.archived)">
-        <ArchiveRestore v-if="threadMenu.chat.archived" /><Archive v-else />
-        {{ threadMenu.chat.archived ? '移出归档' : '归档' }}
-      </button>
-      <button class="destructive" type="button" role="menuitem" :disabled="controlsBusy" @click="confirmChatRemoval(threadMenu.chat)">
-        <Trash2 /> 删除
-      </button>
-    </div>
+    <Transition name="menu">
+      <div v-if="threadMenu" ref="threadMenuElement" class="thread-menu" role="menu" :aria-label="threadMenu.chat.title"
+        :style="{ left: threadMenu.x + 'px', top: threadMenu.y + 'px' }" @keydown="threadMenuKey">
+        <button type="button" role="menuitem" :disabled="controlsBusy" @click="setArchived(threadMenu.chat, !threadMenu.chat.archived)">
+          <ArchiveRestore v-if="threadMenu.chat.archived" /><Archive v-else />
+          {{ threadMenu.chat.archived ? '移出归档' : '归档' }}
+        </button>
+        <button class="destructive" type="button" role="menuitem" :disabled="controlsBusy" @click="confirmChatRemoval(threadMenu.chat)">
+          <Trash2 /> 删除
+        </button>
+      </div>
+    </Transition>
     <dialog ref="removalDialog" class="settings-dialog removal-dialog" aria-labelledby="removal-title" aria-describedby="removal-detail"
-      @cancel="managing && $event.preventDefault()" @close="removalTarget = undefined">
+      @cancel="managing && $event.preventDefault()" @close="afterDialogExit($event, () => { removalTarget = undefined })">
       <form v-if="removalTarget" @submit.prevent="removeRecords">
         <h2 id="removal-title"><Trash2 /> {{ removalTarget.kind === 'chat' ? '删除对话？' : '移除项目？' }}</h2>
         <div id="removal-detail">
           <p><strong>{{ removalTarget.name }}</strong></p>
           <p v-if="removalTarget.kind === 'chat'" class="muted">对话、草稿和相关记忆会永久删除。Git 工作区文件会保留。</p>
-          <p v-else class="muted">项目会从列表移除。Git 仓库和任务工作区文件会保留。</p>
+          <p v-else class="muted">项目会从列表移除。磁盘上的项目和工作区文件会保留。</p>
         </div>
         <label v-if="removalTarget.kind === 'project'" class="removal-option">
           <input v-model="deleteProjectRecords" type="checkbox" :disabled="managing">

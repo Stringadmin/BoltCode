@@ -5,6 +5,7 @@ import { native, type Repository, type State } from './native'
 
 const props = defineProps<{ state: State; rules: string[] }>()
 const emit = defineEmits<{ saved: []; access: []; archive: [path: string] }>()
+const build = ref('')
 const test = ref('')
 const typecheck = ref('')
 const busy = ref(false)
@@ -12,18 +13,19 @@ const error = ref('')
 const saved = ref(false)
 
 watch(() => props.state.projectChecks, checks => {
+  build.value = checks.build || ''
   test.value = checks.test
   typecheck.value = checks.typecheck
 }, { immediate: true })
 
-watch([test, typecheck], () => { saved.value = false })
+watch([build, test, typecheck], () => { saved.value = false })
 
 async function save() {
   if (busy.value || !props.state.repository) return
   busy.value = true
   error.value = ''
   try {
-    await native('SaveProjectChecks', props.state.repository, { test: test.value, typecheck: typecheck.value })
+    await native('SaveProjectChecks', props.state.repository, { build: build.value, test: test.value, typecheck: typecheck.value })
     saved.value = true
     emit('saved')
   } catch (cause) {
@@ -61,9 +63,11 @@ async function restore(project: Repository) {
         <button class="action outline" type="button" :disabled="busy" @click="emit('access')">{{ state.fullAccess ? '完全访问' : '限制访问' }}</button>
       </div>
     </div>
-    <form v-if="state.repository" class="settings-section settings-editor" @submit.prevent="save">
+    <form v-if="state.repository && !state.folderWorkspace" class="settings-section settings-editor" @submit.prevent="save">
       <h3>检查命令</h3>
+      <p class="muted">后台验证使用独立 Git 副本。构建步骤可准备依赖和后续检查要用的产物。</p>
       <fieldset :disabled="busy" class="settings-fields">
+        <label>构建命令<input v-model.trim="build" maxlength="1024" placeholder="例如 npm run build" spellcheck="false" autocomplete="off"></label>
         <label>测试命令<input v-model.trim="test" maxlength="1024" placeholder="例如 go test ./..." spellcheck="false" autocomplete="off"></label>
         <label>类型检查命令<input v-model.trim="typecheck" maxlength="1024" placeholder="例如 npm run typecheck" spellcheck="false" autocomplete="off"></label>
       </fieldset>

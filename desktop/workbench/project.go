@@ -12,6 +12,7 @@ import (
 )
 
 type ProjectChecks struct {
+	Build     string `json:"build,omitempty"`
 	Test      string `json:"test"`
 	Typecheck string `json:"typecheck"`
 }
@@ -66,9 +67,10 @@ func (s *Service) SaveProjectChecks(repository string, checks ProjectChecks) err
 	if s.closed || s.active != nil || s.checking != nil {
 		return errors.New("请在任务或验证结束后保存项目设置")
 	}
+	checks.Build = strings.TrimSpace(checks.Build)
 	checks.Test = strings.TrimSpace(checks.Test)
 	checks.Typecheck = strings.TrimSpace(checks.Typecheck)
-	for _, command := range []string{checks.Test, checks.Typecheck} {
+	for _, command := range []string{checks.Build, checks.Test, checks.Typecheck} {
 		if strings.ContainsAny(command, "\r\n\x00") || utf8.RuneCountInString(command) > 1024 {
 			return errors.New("检查命令必须是 1024 字符以内的单行文本")
 		}

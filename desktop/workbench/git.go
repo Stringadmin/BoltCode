@@ -163,7 +163,7 @@ func (s *Service) Review(id string) (Review, error) {
 	if err != nil {
 		return Review{}, err
 	}
-	if s.checking != nil {
+	if s.foregroundChecking() {
 		if s.checking.chatID != id || s.review == nil {
 			return Review{}, errors.New("正在验证另一个对话")
 		}

@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { CircleCheck, FileCode2, Files, GitBranch, GitMerge, LoaderCircle, Maximize2, Minimize2, RefreshCw, X } from '@lucide/vue'
+import { CircleCheck, FileCode2, Files, GitBranch, GitCompareArrows, GitMerge, LoaderCircle, Maximize2, Minimize2, RefreshCw, X } from '@lucide/vue'
 import CopyButton from './CopyButton.vue'
 import VerificationBar from './VerificationBar.vue'
+import RepairComparisonDialog from './RepairComparisonDialog.vue'
 import { native, type ProjectChecks, type Review, type ReviewFile, type ReviewOpening, type Verification } from './native'
 
-const props = defineProps<{ chatId: string; open: boolean; merged: boolean; archived: boolean; expanded: boolean; projectChecks: ProjectChecks }>()
+const props = defineProps<{
+  chatId: string; open: boolean; merged: boolean; archived: boolean; expanded: boolean;
+  projectChecks: ProjectChecks; checkRunId: string; agentBusy: boolean
+}>()
 const emit = defineEmits<{ close: []; merged: []; expand: []; configure: [] }>()
 const review = ref<Review>()
 const selected = ref('')
@@ -20,6 +24,7 @@ const verification = ref<Verification>({ checks: [], running: false, changed: fa
 const checkError = ref('')
 const patch = ref<HTMLElement>()
 const panel = ref<HTMLElement>()
+const repair = ref<InstanceType<typeof RepairComparisonDialog>>()
 let version = 0
 let fileVersion = 0
 let checkVersion = 0
@@ -27,7 +32,7 @@ let checkingStatus = false
 let pollTimer: ReturnType<typeof setInterval> | undefined
 
 const selectedFile = computed(() => review.value?.files.find((file) => file.path === selected.value))
-const canApply = computed(() => validated.value && !loading.value && !verification.value.running && !verification.value.changed)
+const canApply = computed(() => validated.value && !loading.value && !verification.value.running && !verification.value.changed && !props.checkRunId && !props.agentBusy)
 const totals = computed(() => (review.value?.files || []).reduce((counts, file) => ({
   added: counts.added + file.added,
   deleted: counts.deleted + file.deleted,
@@ -73,7 +78,6 @@ function folder(path: string) { return path.includes('/') ? path.slice(0, path.l
 function report(cause: unknown) { error.value = cause instanceof Error ? cause.message : String(cause) }
 
 async function scan() {
-  if (verification.value.running) return
   const generation = ++version
   loading.value = true
   loadingFile.value = false
@@ -118,15 +122,15 @@ async function updateChecks() {
   }
 }
 
-async function runChecks() {
+async function runChecks(background: boolean) {
   const token = review.value?.token
   if (!token || merging.value || !canApply.value) return
   checkError.value = ''
   confirming.value = false
   const generation = ++checkVersion
   try {
-    verification.value = { ...verification.value, running: true }
-    const next = await native<Verification>('RunChecks', props.chatId, token)
+    verification.value = { ...verification.value, running: true, background }
+    const next = await native<Verification>(background ? 'StartChecks' : 'RunChecks', props.chatId, token)
     if (generation === checkVersion && token === review.value?.token) verification.value = next
   } catch (cause) {
     if (generation !== checkVersion || token !== review.value?.token) return
@@ -135,7 +139,7 @@ async function runChecks() {
   } finally {
     if (generation === checkVersion) {
       checkVersion++
-      if (checkError.value) void updateChecks()
+      if (background || checkError.value) void updateChecks()
     }
   }
 }
@@ -197,15 +201,15 @@ async function onOpen() {
   await nextTick()
   if (!props.open) return
   panel.value?.focus({ preventScroll: true })
-  if (verification.value.running) await updateChecks()
-  if (props.open) void scan()
+  void scan()
 }
 
 function checkWhileVisible() {
   if (props.open && !document.hidden && (verification.value.running || verification.value.checks.some(check => check.result))) void updateChecks()
 }
 
-watch([() => props.projectChecks?.test, () => props.projectChecks?.typecheck], () => { void updateChecks() })
+watch([() => props.projectChecks?.build, () => props.projectChecks?.test, () => props.projectChecks?.typecheck, () => props.checkRunId],
+  () => { void updateChecks() })
 watch(() => props.open, (open) => { if (open) void onOpen() })
 onMounted(() => {
   void onOpen()
@@ -225,12 +229,16 @@ onUnmounted(() => {
     <header class="review-heading">
       <h2><Files /> 改动审查 <small v-if="loading && review" class="review-refreshing" role="status">正在核对…</small></h2>
       <div class="review-heading-actions">
+        <button class="quiet-icon" type="button" title="修复对照" aria-label="修复对照" :disabled="loading || !review?.token"
+          @click="repair?.show()"><GitCompareArrows /></button>
         <button class="quiet-icon" type="button" title="重新扫描" aria-label="重新扫描" :disabled="loading || merging || verification.running" @click="scan"><RefreshCw :class="{ spinning: loading }" /></button>
         <button class="quiet-icon" type="button" :title="expanded ? '恢复分栏' : '放大审查'" :aria-label="expanded ? '恢复分栏' : '放大审查'"
           :aria-pressed="expanded" @click="emit('expand')"><Minimize2 v-if="expanded" /><Maximize2 v-else /></button>
         <button class="quiet-icon" type="button" aria-label="关闭改动审查" title="关闭" :disabled="merging" @click="emit('close')"><X /></button>
       </div>
     </header>
+    <RepairComparisonDialog ref="repair" :chat-id="chatId" :check-run-id="checkRunId" :busy="agentBusy || !!checkRunId || archived"
+      @configure="emit('configure')" />
     <p v-if="error" class="review-error failure" role="alert">{{ error }}</p>
     <p v-if="loading && !review" class="muted review-empty busy-label" role="status"><LoaderCircle class="spinning" />正在读取改动…</p>
     <template v-else-if="review">
@@ -270,7 +278,8 @@ onUnmounted(() => {
           </div>
         </section>
       </div>
-      <VerificationBar v-if="review.token && !merged && !archived" :status="verification" :error="checkError" :disabled="merging || loading || !validated"
+      <VerificationBar v-if="review.token && !merged && !archived" :status="verification" :error="checkError"
+        :disabled="merging || loading || !validated || !!checkRunId || agentBusy"
         @run="runChecks" @stop="stopChecks" @configure="emit('configure')" @refresh="scan" />
       <footer v-if="review.files.length && !archived" class="review-actions">
         <p v-if="merged" class="success" role="status"><CircleCheck /> 已合并到 {{ review.base }}</p>

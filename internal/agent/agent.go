@@ -52,10 +52,13 @@ func (p Profile) ToConfig() Config {
 
 // Agent is the built-in AI coding engine.
 type Agent struct {
+	ObserveFileEdit func(paths []string) func()
 	// ProjectGuidance is repository text supplied by the desktop for this turn.
 	ProjectGuidance string
+	FolderWorkspace bool // Desktop workspace editing its selected folder directly.
 	// WorkspaceMemory contains evidence checked by the desktop at the start of this turn.
 	WorkspaceMemory    string
+	ConversationMemory string // Selected historical notes for a desktop turn.
 	ToolLessons        []ToolLesson
 	LearnedToolLessons []ToolLesson
 	toolRepairAttempts map[string]toolRepairAttempt

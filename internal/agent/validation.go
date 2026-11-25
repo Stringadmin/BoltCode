@@ -4,6 +4,8 @@ import (
 	"context"
 	"os"
 	"strings"
+
+	"github.com/Stringadmin/BoltCode/internal/subprocess"
 )
 
 const checkLogLimit = 64 << 10
@@ -12,6 +14,7 @@ const checkLogLimit = 64 << 10
 // as the agent. The user explicitly configures and starts this command.
 func RunValidationCommand(ctx context.Context, dir, command, apiKey string) (string, error) {
 	cmd := shellCommand(ctx, command, dir, scrubEnv(os.Environ(), apiKey), true)
+	subprocess.CancelCommandTree(cmd)
 	log := &checkLog{}
 	cmd.Stdout, cmd.Stderr = log, log
 	err := cmd.Run()

@@ -8,7 +8,7 @@ const themes = [
   { id: 'system', label: '跟随系统', icon: Laptop }, { id: 'light', label: '浅色', icon: Sun }, { id: 'dark', label: '深色', icon: Moon },
 ] as const
 const accents = [
-  { id: 'indigo', label: '靛蓝', color: '#586cbe' }, { id: 'teal', label: '松绿', color: '#25816d' }, { id: 'berry', label: '莓紫', color: '#9d5686' },
+  { id: 'indigo', label: '默认', color: 'light-dark(#586cbe, #dedede)' }, { id: 'teal', label: '松绿', color: '#25816d' }, { id: 'berry', label: '莓紫', color: '#9d5686' },
 ] as const
 const backgrounds = [
   { id: 'default', label: '默认' }, { id: 'paper', label: '暖纸' }, { id: 'slate', label: '冷灰' },

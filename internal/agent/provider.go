@@ -68,7 +68,10 @@ func buildPayload(cfg Config, system string, messages []Message) []byte {
 }
 
 func buildPayloadForMode(cfg Config, system string, messages []Message, mode Mode) []byte {
-	tools := ToolsForMode(mode)
+	return buildPayloadWithTools(cfg, system, messages, ToolsForMode(mode))
+}
+
+func buildPayloadWithTools(cfg Config, system string, messages []Message, tools []map[string]interface{}) []byte {
 	if isAnthropicProvider(cfg) {
 		return buildAnthropicPayloadWithTools(cfg, system, messages, tools)
 	}

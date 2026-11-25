@@ -87,6 +87,9 @@ func safeJoin(workdir, path string) (string, error) {
 
 // ExecTool executes a tool call and returns the result string.
 func (a *Agent) ExecTool(call ToolCall) ToolResult {
+	if a.FolderWorkspace && isGitTool(call.Name) {
+		return ToolResult{ToolUseID: call.ID, Content: "Git tools require a Git worktree workspace.", IsError: true}
+	}
 	mode := a.EffectiveMode()
 	if !ModeAllowsTool(mode, call.Name) {
 		return ToolResult{
@@ -100,7 +103,14 @@ func (a *Agent) ExecTool(call ToolCall) ToolResult {
 			return ToolResult{ToolUseID: call.ID, Content: lesson.Guidance(mode), IsError: true, lesson: lesson}
 		}
 	}
-	checkpoint := a.captureToolCheckpoint(call)
+	var checkpoint *changeCheckpoint
+	if a.ObserveFileEdit == nil {
+		checkpoint = a.captureToolCheckpoint(call)
+	} else {
+		if record := a.ObserveFileEdit(checkpointPaths(call)); record != nil {
+			defer record()
+		}
+	}
 	result := a.execToolUnchecked(call)
 	result.Content = a.truncateToolOutput(result.Content)
 	if !result.IsError && checkpoint != nil {

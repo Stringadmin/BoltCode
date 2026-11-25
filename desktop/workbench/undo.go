@@ -19,15 +19,17 @@ type roundCheckpoint struct {
 }
 
 type UndoFile struct {
-	Path   string `json:"path"`
-	Action string `json:"action"`
-	Block  string `json:"block,omitempty"`
+	Path     string `json:"path"`
+	Action   string `json:"action"`
+	Block    string `json:"block,omitempty"`
+	Restored bool   `json:"restored,omitempty"`
 }
 
 type UndoPreview struct {
 	Files           []UndoFile `json:"files"`
 	Allowed         bool       `json:"allowed"`
 	AlreadyRestored bool       `json:"alreadyRestored"`
+	Partial         bool       `json:"partial,omitempty"`
 }
 
 func checkpointRef(chatID, turnID string, before bool) string {
@@ -108,6 +110,14 @@ func (s *Service) undoCheckpoint(id, turnID string) (*storedChat, *roundCheckpoi
 func (s *Service) PreviewUndo(id, turnID string) (UndoPreview, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if thread, err := s.chat(id); err == nil && thread.FolderWorkspace {
+		_, root, files, err := s.folderUndoContext(id, turnID)
+		if err != nil {
+			return UndoPreview{}, err
+		}
+		defer root.Close()
+		return previewFolderUndo(root, files), nil
+	}
 	_, checkpoint, workdir, err := s.undoCheckpoint(id, turnID)
 	if err != nil {
 		return UndoPreview{}, err
@@ -212,18 +222,25 @@ func (s *Service) UndoTurn(id, turnID string) error {
 	}
 
 	checkpoint.Undone = true
+	if err := s.saveUndo(thread, turnID, true); err != nil {
+		checkpoint.Undone = false
+		return err
+	}
+	return nil
+}
+
+func (s *Service) saveUndo(thread *storedChat, turnID string, complete bool) error {
 	previousHistory := thread.History
 	thread.History = append(thread.History, agent.Message{Role: "user",
 		Content: "[BoltCode] 我撤回了较早一轮的工作区改动。继续编辑前，请重新读取要修改的文件，以当前工作区状态为准。"})
 	messageIndex := slices.IndexFunc(thread.Messages, func(message Message) bool { return message.TurnID == turnID })
-	if messageIndex >= 0 {
+	if messageIndex >= 0 && complete {
 		thread.Messages[messageIndex].Undone = true
 	}
 	s.review = nil
 	if err := s.save(); err != nil {
-		checkpoint.Undone = false
 		thread.History = previousHistory
-		if messageIndex >= 0 {
+		if messageIndex >= 0 && complete {
 			thread.Messages[messageIndex].Undone = false
 		}
 		return fmt.Errorf("文件已恢复，保存撤回记录失败。可以重新确认：%w", err)

@@ -4,7 +4,10 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
+	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -31,13 +34,24 @@ type WorkspaceMemory struct {
 	Facts       []WorkspaceFact    `json:"facts,omitempty"`
 	Checks      []WorkspaceCheck   `json:"checks,omitempty"`
 	ToolLessons []agent.ToolLesson `json:"toolLessons,omitempty"`
+	Notes       []ConversationNote `json:"notes,omitempty"`
 }
 
-// Use explicit package manager declarations so the inferred commands contain
-// only known executable names and script keys.
+type ConversationNote struct {
+	Kind  string `json:"kind"`
+	Label string `json:"label,omitempty"`
+	Value string `json:"value"`
+}
+
+var packageLocks = []struct{ file, manager string }{
+	{"npm-shrinkwrap.json", "npm"}, {"package-lock.json", "npm"},
+	{"pnpm-lock.yaml", "pnpm"}, {"yarn.lock", "yarn"}, {"bun.lock", "bun"}, {"bun.lockb", "bun"},
+}
+
+// Restrict package manager declarations to known executable names and versions.
 var packageManagerPattern = regexp.MustCompile(`^(npm|pnpm|yarn|bun)@[0-9][0-9A-Za-z.+-]{0,95}$`)
 
-func readWorkspaceFacts(workdir string) []WorkspaceFact {
+func readWorkspaceFacts(workdir string, folderWorkspace bool) []WorkspaceFact {
 	root, err := os.OpenRoot(workdir)
 	if err != nil {
 		return nil
@@ -52,19 +66,51 @@ func readWorkspaceFacts(workdir string) []WorkspaceFact {
 		return nil
 	}
 	var packageManager string
-	if err := json.Unmarshal(manifest["packageManager"], &packageManager); err != nil {
+	if declaration, ok := manifest["packageManager"]; ok && json.Unmarshal(declaration, &packageManager) != nil {
 		return nil
 	}
-	match := packageManagerPattern.FindStringSubmatch(packageManager)
-	if match == nil {
-		return nil
+	names := []string{"package.json"}
+	if packageManager == "" {
+		for _, lock := range packageLocks {
+			names = append(names, lock.file)
+		}
 	}
-	paths, err := worktreeFiles(workdir, "package.json")
-	if err != nil || !slices.Contains(paths, "package.json") {
-		return nil
+	var paths []string
+	if !folderWorkspace {
+		paths, err = worktreeFiles(workdir, names...)
+		if err != nil || !slices.Contains(paths, "package.json") {
+			return nil
+		}
 	}
-
-	facts := []WorkspaceFact{workspaceFact("package_manager", packageManager, "package.json#packageManager", packageManager)}
+	manager, source := "", "package.json#packageManager"
+	if packageManager != "" {
+		match := packageManagerPattern.FindStringSubmatch(packageManager)
+		if match == nil {
+			return nil
+		}
+		manager = match[1]
+	} else {
+		for _, lock := range packageLocks {
+			if !folderWorkspace && !slices.Contains(paths, lock.file) {
+				continue
+			}
+			info, err := root.Lstat(lock.file)
+			if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+				continue
+			}
+			if manager != "" && manager != lock.manager {
+				return nil
+			}
+			if manager == "" {
+				manager, source = lock.manager, lock.file
+			}
+		}
+		if manager == "" {
+			return nil
+		}
+		packageManager = manager
+	}
+	facts := []WorkspaceFact{workspaceFact("package_manager", packageManager, source, packageManager)}
 	var scripts map[string]json.RawMessage
 	if err := json.Unmarshal(manifest["scripts"], &scripts); err != nil {
 		return facts
@@ -74,8 +120,8 @@ func readWorkspaceFacts(workdir string) []WorkspaceFact {
 		if err := json.Unmarshal(scripts[script], &command); err != nil || strings.TrimSpace(command) == "" {
 			continue
 		}
-		facts = append(facts, workspaceFact(script+"_command", match[1]+" run "+script,
-			"package.json#packageManager + scripts."+script, packageManager, command))
+		facts = append(facts, workspaceFact(script+"_command", manager+" run "+script,
+			source+" + scripts."+script, packageManager, command))
 	}
 	return facts
 }
@@ -87,7 +133,7 @@ func workspaceFact(key, value, source string, evidence ...string) WorkspaceFact 
 }
 
 func (thread *storedChat) workspaceFacts(workdir string, record bool) []WorkspaceFact {
-	facts := readWorkspaceFacts(workdir)
+	facts := readWorkspaceFacts(workdir, thread.FolderWorkspace)
 	for i, fact := range facts {
 		index := slices.IndexFunc(thread.MemoryVersions, func(version WorkspaceFact) bool {
 			return version.Key == fact.Key && version.Version == fact.Version && version.Value == fact.Value && version.Source == fact.Source
@@ -110,7 +156,7 @@ func (s *Service) workspaceMemory(thread *storedChat, workdir string, record boo
 			memory.ToolLessons = append(memory.ToolLessons, lesson)
 		}
 	}
-	if len(memory.Facts) == 0 && len(thread.MemoryVersions) == 0 {
+	if thread.FolderWorkspace {
 		return memory
 	}
 	configured := s.projectChecks().configured()
@@ -141,14 +187,78 @@ func (s *Service) ReadWorkspaceMemory(id string) (WorkspaceMemory, error) {
 	if err != nil {
 		return WorkspaceMemory{}, err
 	}
-	if thread.Start == "" || s.active != nil || s.checking != nil {
+	if (!thread.FolderWorkspace && thread.Start == "") || s.active != nil || s.checking != nil {
 		return WorkspaceMemory{}, nil
 	}
-	workdir := s.worktree(id)
-	if err := validateWorktree(thread, workdir); err != nil {
+	workdir, err := s.conversationPath(thread)
+	if err != nil {
 		return WorkspaceMemory{}, err
 	}
-	return s.workspaceMemory(thread, workdir, false, agent.ModeBuild), nil
+	memory := s.workspaceMemory(thread, workdir, false, agent.ModeBuild)
+	memory.Notes = s.conversationNotes(id)
+	return memory, nil
+}
+
+func (s *Service) conversationMemoryPath(id string) string {
+	return filepath.Join(s.root, "memory", id+".json")
+}
+
+func (s *Service) conversationNotes(id string) []ConversationNote {
+	mem := agent.ReadProjectMemory(s.conversationMemoryPath(id))
+	var notes []ConversationNote
+	add := func(kind, label, value string) {
+		note := ConversationNote{Kind: kind, Label: limitNote(label), Value: limitNote(value)}
+		if note.Value != "" && len(notes) < 24 && !slices.Contains(notes, note) {
+			notes = append(notes, note)
+		}
+	}
+	add("language", "", mem.Language)
+	add("framework", "", mem.Framework)
+	add("architecture", "", mem.Architecture)
+	add("build_cmd", "", mem.BuildCmd)
+	add("test_cmd", "", mem.TestCmd)
+	for _, decision := range slices.Backward(mem.Decisions) {
+		add("decision", decision.Topic, decision.Choice)
+	}
+	for _, preference := range slices.Backward(mem.Preferences) {
+		add("preference", "", preference)
+	}
+	for _, name := range slices.Sorted(maps.Keys(mem.FileMap)) {
+		add("file", name, mem.FileMap[name])
+	}
+	return notes
+}
+
+func limitNote(value string) string {
+	const maxRunes = 500
+	runes := []rune(strings.TrimSpace(value))
+	if len(runes) > maxRunes {
+		return string(runes[:maxRunes]) + "…"
+	}
+	return string(runes)
+}
+
+func notesForTurn(notes []ConversationNote, prompt string, references []string, apiKey string) []ConversationNote {
+	var selected []ConversationNote
+	prompt = strings.ToLower(strings.ReplaceAll(prompt, "\\", "/"))
+	for _, note := range notes {
+		switch note.Kind {
+		case "build_cmd", "test_cmd":
+			continue
+		case "file":
+			if !referencePath(note.Label) || (!slices.Contains(references, note.Label) &&
+				!strings.Contains(prompt, strings.ToLower(path.Base(note.Label)))) {
+				continue
+			}
+		}
+		note.Label = redact(note.Label, apiKey)
+		note.Value = redact(note.Value, apiKey)
+		selected = append(selected, note)
+		if len(selected) == 8 {
+			break
+		}
+	}
+	return selected
 }
 
 func (memory WorkspaceMemory) prompt() string {

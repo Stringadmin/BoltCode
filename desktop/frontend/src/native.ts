@@ -1,6 +1,8 @@
 export interface Message {
   role: 'user' | 'assistant' | 'tool' | 'error'
   text: string
+  queueId?: string
+  continuation?: boolean
   detail?: string
   failed?: boolean
   output?: string
@@ -12,6 +14,7 @@ export interface Message {
   turnId?: string
   undoable?: boolean
   undone?: boolean
+  turnResult?: { files: number; folder?: boolean; skipped?: number; status: string; passed: number; failed: number; pending: number }
 }
 
 export interface Chat {
@@ -20,6 +23,7 @@ export interface Chat {
   base: string
   branch: string
   merged: boolean
+  folderWorkspace?: boolean
   archived?: boolean
   runState?: 'running' | 'interrupted' | 'failed' | 'done'
   runMode?: string
@@ -68,10 +72,13 @@ export interface Repository {
 
 export interface State {
   repository: string
+  folderWorkspace: boolean
   name: string
   chats: Chat[]
   running: string
   checking: string
+  backgroundChecking: boolean
+  checkRunId: string
   projectChecks: ProjectChecks
   approval?: Approval
   model: Model
@@ -104,6 +111,7 @@ export interface ReviewOpening extends Review {
 }
 
 export interface ProjectChecks {
+  build?: string
   test: string
   typecheck: string
 }
@@ -112,6 +120,7 @@ export interface WorkspaceMemory {
   facts?: { key: string; value: string; source: string; version: string; firstSeen?: string }[]
   checks?: { id: string; tree: string; finishedAt: string }[]
   toolLessons?: { tool: string; kind: string; field?: string; type?: string }[]
+  notes?: { kind: string; label?: string; value: string }[]
 }
 
 export interface CheckResult {
@@ -127,15 +136,56 @@ export interface Verification {
   checks: { id: string; command: string; status: string; result?: CheckResult }[]
   running: boolean
   changed: boolean
+  background?: boolean
+}
+
+export interface RepairSide {
+  tree: string
+  preparation?: CheckResult
+  test?: CheckResult
+  error?: string
+}
+
+export interface RepairComparison {
+  turnId: string
+  command: string
+  build?: string
+  expectedFailure?: string
+  before: RepairSide
+  after: RepairSide
+  status: string
+  summary: string
+}
+
+export interface RepairView {
+  turns: { id: string; title: string }[]
+  selected: string
+  command: string
+  build?: string
+  running: string
+  evidence?: RepairComparison
 }
 
 export interface UndoPreview {
-  files: { path: string; action: string; block?: string }[]
+  files: { path: string; action: string; block?: string; restored?: boolean }[]
   allowed: boolean
   alreadyRestored: boolean
+  partial?: boolean
+}
+
+export interface FolderChangeDetail {
+  before: string
+  after: string
+  beforeExists: boolean
+  afterExists: boolean
+  binary: boolean
+  truncated: boolean
 }
 
 export interface TurnEvent {
+  checkRunId?: string
+  background?: boolean
+  queueId?: string
   chatId: string
   kind: 'started' | 'finished' | 'phase' | 'text_delta' | 'text_reset' | 'text' | 'tool_started' | 'tool_finished' | 'confirm' | 'confirmed' |
     'checks_started' | 'checks_finished'

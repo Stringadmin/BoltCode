@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ChevronDown, CircleCheck, FileCode2, FileText, History, RotateCcw } from '@lucide/vue'
+import { ChevronDown, CircleCheck, FileCode2, FileText, Files, History, RotateCcw } from '@lucide/vue'
 import CopyButton from './CopyButton.vue'
 import MarkdownMessage from './MarkdownMessage.vue'
 import TurnActivity from './TurnActivity.vue'
@@ -8,7 +8,7 @@ import WorkspaceMemoryList from './WorkspaceMemoryList.vue'
 import type { Message } from './native'
 
 const props = defineProps<{ messages: Message[]; running: boolean; streaming: string; canUndo: boolean }>()
-const emit = defineEmits<{ undo: [turnId: string] }>()
+const emit = defineEmits<{ undo: [turnId: string]; review: [event: MouseEvent] }>()
 
 const turns = computed(() => {
   const history: { key: number; user?: Message; records: Message[] }[] = []
@@ -20,7 +20,7 @@ const turns = computed(() => {
       history.at(-1)!.records.push(message)
     }
   }
-  return history.map(({ key, user, records }) => {
+  return history.map(({ key, user, records }, index) => {
     // Older transcripts only recorded message roles. A tool result anchors
     // previous assistant text to the process even without the progress flag.
     const lastTool = records.findLastIndex(message => message.role === 'tool')
@@ -35,17 +35,19 @@ const turns = computed(() => {
         else replies.push(message.text)
       }
     }
-    return { key, user, steps, reply: replies.join('\n\n'), errors }
-  })
+    const showUndo = user?.undoable && user.turnId && props.canUndo
+    const showUserDetails = user && (!user.continuation || user.projectRules?.length || user.workspaceMemory || user.undone || showUndo)
+    return { key, user, steps, reply: replies.join('\n\n'), errors, showUndo, showUserDetails, latest: index === history.length - 1 }
+  }).filter(turn => !turn.user?.continuation || turn.showUserDetails || turn.steps.length || turn.reply || turn.errors.length)
 })
 
 </script>
 
 <template>
   <TransitionGroup name="message" tag="div" class="message-stack">
-    <div v-for="(turn, index) in turns" :key="turn.key" class="message transcript-turn">
-      <div v-if="turn.user" class="user-turn">
-        <div class="user-message">
+    <div v-for="turn in turns" :key="turn.key" class="message transcript-turn">
+      <div v-if="turn.user && turn.showUserDetails" class="user-turn">
+        <div v-if="!turn.user.continuation" class="user-message">
           <p>{{ turn.user.text }}</p>
           <ul v-if="turn.user.references?.length" class="reference-chips" aria-label="引用的文件">
             <li v-for="path in turn.user.references" :key="path" :title="path"><FileCode2 /><span>{{ path }}</span></li>
@@ -59,12 +61,12 @@ const turns = computed(() => {
           <WorkspaceMemoryList :memory="turn.user.workspaceMemory" />
         </details>
         <span v-if="turn.user.undone" class="undo-trigger muted"><CircleCheck /> 已撤回改动</span>
-        <button v-else-if="turn.user.undoable && turn.user.turnId && canUndo" class="undo-trigger" type="button" @click="emit('undo', turn.user.turnId)">
+        <button v-else-if="turn.showUndo && turn.user.turnId && !turn.user.turnResult" class="undo-trigger" type="button" @click="emit('undo', turn.user.turnId)">
           <RotateCcw /> 撤回本轮改动
         </button>
       </div>
       <TurnActivity v-if="turn.steps.length" :steps="turn.steps" :duration-ms="turn.user?.durationMs"
-        :running="running && index === turns.length - 1 && turn.user?.durationMs === undefined" />
+        :running="running && turn.latest && turn.user?.durationMs === undefined" />
       <div v-if="turn.reply" class="agent-message">
         <header class="response-heading">
           <img class="agent-mark" src="/icon.png" alt=""><strong>BoltCode</strong>
@@ -75,6 +77,21 @@ const turns = computed(() => {
         </div>
       </div>
       <p v-for="(error, errorIndex) in turn.errors" :key="errorIndex" class="failure message-error" role="status">{{ error.text }}</p>
+      <section v-if="turn.user?.turnResult" class="turn-result" aria-label="本轮结果">
+        <div class="turn-result-heading"><Files /><strong>{{ turn.user.turnResult.status === 'done' ? '构建完成' : turn.user.turnResult.status === 'failed' ? '构建失败' : '构建已停止' }}</strong>
+          <span>{{ turn.user.turnResult.folder ? '文件工具记录' : '改动' }} {{ turn.user.turnResult.files }} 个文件</span></div>
+        <div class="turn-result-checks">
+          <span v-if="turn.user.turnResult.passed" class="success">检查通过 {{ turn.user.turnResult.passed }}</span>
+          <span v-if="turn.user.turnResult.failed" class="failure">检查失败 {{ turn.user.turnResult.failed }}</span>
+          <span v-if="turn.user.turnResult.pending || (!turn.user.turnResult.passed && !turn.user.turnResult.failed)">检查未运行<span v-if="turn.user.turnResult.pending"> {{ turn.user.turnResult.pending }}</span></span>
+          <span v-if="turn.user.turnResult.skipped">未记录 {{ turn.user.turnResult.skipped }} 个文件</span>
+        </div>
+        <div v-if="turn.user.turnResult.files > 0" class="actions">
+          <button v-if="!turn.user.turnResult.folder" class="action outline" type="button" :disabled="running" @click="emit('review', $event)">查看工作区改动</button>
+          <button v-if="turn.showUndo && turn.user.turnId && !turn.user.undone" class="action outline" type="button" @click="emit('undo', turn.user.turnId)">
+            {{ turn.user.turnResult.folder ? '预览与撤回' : '撤回本轮' }}</button>
+        </div>
+      </section>
     </div>
     <div v-if="streaming" key="stream" class="agent-message live-message" aria-label="BoltCode 正在回复">
       <header class="response-heading"><img class="agent-mark" src="/icon.png" alt=""><strong>BoltCode</strong></header>

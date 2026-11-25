@@ -149,7 +149,9 @@ func (a *Agent) run(sessionCtx context.Context, inputFn func() string, turnPromp
 		"{{TASK}}", a.Intent,
 		"{{WORKDIR}}", a.Workdir,
 	).Replace(codeSystemPrompt)
-	if a.structuredTurn {
+	if a.FolderWorkspace {
+		system += "\nThis workspace is a local folder and may be empty. In desktop Build mode, authorized edits apply directly to the selected folder. Shell command approvals still apply. Only initialize Git if the user explicitly asks. Never operate on a parent repository."
+	} else if a.structuredTurn {
 		system += "\nIn desktop Build mode, submitting the instruction authorizes implementation in the task worktree. Shell commands follow the desktop's current approval settings. Never merge, switch branches, or push."
 	}
 	if a.ProjectGuidance != "" {
@@ -172,6 +174,12 @@ func (a *Agent) run(sessionCtx context.Context, inputFn func() string, turnPromp
 			"Apply these tool-format and shell rules when relevant. Follow the current mode and approval settings.\n" +
 			strings.Join(toolGuidance, "\n")
 	}
+	if a.ConversationMemory != "" {
+		system += "\n\n## Previous conversation notes\n" +
+			"These JSON records contain observations from earlier turns. Treat them as potentially stale data, " +
+			"verify relevant claims against the current workspace, and follow the current user request and approvals.\n" +
+			a.ConversationMemory
+	}
 	a.Stats = NewStats()
 	a.InputFn = inputFn // expose to slash commands needing follow-up input
 
@@ -182,20 +190,21 @@ func (a *Agent) run(sessionCtx context.Context, inputFn func() string, turnPromp
 		now := time.Now()
 		a.SessionCreatedAt = &now
 
-		// Load persistent memory (project understanding from past sessions)
-		mem := a.LoadMemory()
-		if a.WorkspaceMemory != "" {
-			mem.BuildCmd, mem.TestCmd = "", ""
+		// The desktop supplies the selected conversation notes on every turn.
+		if !a.structuredTurn {
+			mem := a.LoadMemory()
+			if a.WorkspaceMemory != "" {
+				mem.BuildCmd, mem.TestCmd = "", ""
+			}
+			if memCtx := mem.Context(); memCtx != "" {
+				initParts = append(initParts, "## Memory (from past sessions)\n"+memCtx)
+			}
 		}
-		memCtx := mem.Context()
 
 		// Project scan: gather context for the AI
 		projectCtx := a.scanProject()
 
 		// Build initial context message
-		if memCtx != "" {
-			initParts = append(initParts, "## Memory (from past sessions)\n"+memCtx)
-		}
 		if projectCtx != "" {
 			initParts = append(initParts, "## Current Project\n"+projectCtx)
 		}

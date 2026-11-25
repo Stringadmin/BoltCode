@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 
 	"github.com/Stringadmin/BoltCode/internal/fio"
@@ -72,6 +71,7 @@ func (s *Service) ArchiveProject(path string) error {
 	isCurrent := sameProject(previous.Repository, path)
 	if isCurrent {
 		s.data.Repository = ""
+		s.data.FolderWorkspace = false
 	}
 	if err := s.save(); err != nil {
 		s.data = previous
@@ -151,6 +151,7 @@ func (s *Service) RemoveProject(path string, deleteRecords bool) error {
 	isCurrent := sameProject(previous.Repository, path)
 	if isCurrent {
 		s.data.Repository = ""
+		s.data.FolderWorkspace = false
 	}
 
 	var removed []storedChat
@@ -192,22 +193,36 @@ func (s *Service) saveWithoutChats(previous storage, removed []storedChat) (err 
 			err = errors.Join(err, fio.WriteFileAtomic(file.path, file.data, 0o600))
 		}
 	}()
+	remove := func(path string) error {
+		data, err := os.ReadFile(path)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+		deleted = append(deleted, memoryFile{path, data})
+		return nil
+	}
 	for _, entry := range removed {
 		if !idgen.Validate(entry.ID) {
 			return errors.New("对话编号无效")
 		}
-		path := filepath.Join(s.root, "memory", entry.ID+".json")
-		data, err := os.ReadFile(path)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return fmt.Errorf("读取对话记忆：%w", err)
-		}
-		if err := os.Remove(path); err != nil {
+		if err := remove(s.conversationMemoryPath(entry.ID)); err != nil {
 			return fmt.Errorf("删除对话记忆：%w", err)
 		}
-		deleted = append(deleted, memoryFile{path, data})
+		if entry.FolderWorkspace {
+			for _, message := range entry.Messages {
+				if idgen.Validate(message.TurnID) {
+					if err := remove(folderCheckpointPath(s.root, entry.ID, message.TurnID)); err != nil {
+						return fmt.Errorf("删除文件夹改动记录：%w", err)
+					}
+				}
+			}
+		}
 	}
 	return s.save()
 }

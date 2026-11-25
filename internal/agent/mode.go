@@ -117,6 +117,15 @@ func ToolsForMode(mode Mode) []map[string]interface{} {
 	return out
 }
 
+func isGitTool(name string) bool {
+	switch name {
+	case "git_status", "git_diff", "git_commit":
+		return true
+	default:
+		return false
+	}
+}
+
 func normalizeMode(mode Mode) Mode {
 	if mode == ModePlan || mode == ModeAsk {
 		return mode

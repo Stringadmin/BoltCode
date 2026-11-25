@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/Stringadmin/BoltCode/internal/agent"
 )
 
 func TestWorkspaceMemoryAcrossChatsChecksAndUndo(t *testing.T) {
@@ -215,4 +217,112 @@ func TestWorkspaceMemoryAcrossChatsChecksAndUndo(t *testing.T) {
 	}
 	send(newChat(), "ask", pnpm, false, false)
 	send(b, "ask", npm, false, false)
+}
+
+func TestConversationNotesAreVisibleAndRecalledOnLaterTurns(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	folder, stateDir := t.TempDir(), t.TempDir()
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(folder, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("package.json", `{"scripts":{"build":"echo build","test":"echo test"}}`)
+	write("package-lock.json", `{"lockfileVersion":3}`)
+	const architecture = "Keep rendering separate from transport."
+	var calls atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Messages []struct{ Role, Content string }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil || len(request.Messages) == 0 {
+			t.Errorf("invalid provider request: %v", err)
+			http.Error(w, "invalid request", http.StatusBadRequest)
+			return
+		}
+		system := request.Messages[0].Content
+		if !strings.Contains(system, "package_manager: npm (package-lock.json)") {
+			t.Error("lockfile was not used as automatic workspace evidence")
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		switch calls.Add(1) {
+		case 1:
+			if strings.Contains(system, "Previous conversation notes") {
+				t.Error("empty notes should not enter a request")
+			}
+			toolResponse(w, "save_architecture", "update_memory", `{"key":"architecture","value":"Keep rendering separate from transport."}`)
+			return
+		case 2, 4:
+			if strings.Contains(system, architecture) {
+				t.Error("note was recalled before storage was reloaded or in a different chat")
+			}
+		case 3:
+			if !strings.Contains(system, "Previous conversation notes") || !strings.Contains(system, architecture) ||
+				!strings.Contains(system, "Entry point fixture") || strings.Contains(system, "Unrelated file fixture") ||
+				strings.Contains(system, "obsolete fixture command") {
+				t.Error("later turn did not receive the selected historical notes")
+			}
+		default:
+			t.Error("unexpected model call")
+		}
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"OK\"}}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer provider.Close()
+
+	service, err := New(stateDir, func() (string, error) { return folder, nil }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opened, err := service.ChooseRepository(); !opened || err != nil {
+		t.Fatalf("open folder: %v", err)
+	}
+	if err := service.SaveModel("openai", "fixture", provider.URL, ""); err != nil {
+		t.Fatal(err)
+	}
+	chat, err := service.NewChat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Send(chat.ID, "Learn the project structure", "build"); err != nil {
+		t.Fatal(err)
+	}
+	memory, err := service.ReadWorkspaceMemory(chat.ID)
+	if err != nil || len(memory.Notes) != 1 || memory.Notes[0].Value != architecture || len(memory.Facts) != 3 {
+		t.Fatalf("memory did not expose the stored note and lockfile facts: %+v, %v", memory, err)
+	}
+	notes := &agent.Agent{MemoryFile: service.conversationMemoryPath(chat.ID)}
+	saved := notes.LoadMemory()
+	saved.BuildCmd = "obsolete fixture command"
+	saved.FileMap["main.go"] = "Entry point fixture"
+	saved.FileMap["unrelated.go"] = "Unrelated file fixture"
+	if err := notes.SaveMemory(saved); err != nil {
+		t.Fatal(err)
+	}
+	service, err = New(stateDir, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Send(chat.ID, "Explain main.go", "ask"); err != nil {
+		t.Fatal(err)
+	}
+	messages := service.State().Chats[0].Messages
+	index := slices.IndexFunc(messages, func(message Message) bool { return message.Text == "Explain main.go" })
+	if index < 0 || messages[index].WorkspaceMemory == nil || len(messages[index].WorkspaceMemory.Notes) != 2 {
+		t.Fatal("turn should record the recalled notes")
+	}
+	other, err := service.NewChat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Send(other.ID, "Check scope", "ask"); err != nil {
+		t.Fatal(err)
+	}
+	write("pnpm-lock.yaml", "lockfileVersion: '9.0'")
+	memory, err = service.ReadWorkspaceMemory(chat.ID)
+	if err != nil || len(memory.Facts) != 0 || len(memory.Notes) != 4 {
+		t.Fatalf("ambiguous lockfiles should keep notes and withhold commands: %+v, %v", memory, err)
+	}
 }

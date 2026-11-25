@@ -278,7 +278,10 @@ h1 { font-size: 16px; font-weight: 680; overflow: hidden; text-overflow: ellipsi
   --review-pane-width: clamp(320px, var(--preferred-review-width, clamp(350px, 45%, 500px)), calc(100% - 320px));
   grid-template-columns: minmax(0,1fr) minmax(0,var(--review-pane-width));
 }
-.body.with-browser { grid-template-columns: minmax(0,1fr) minmax(0,clamp(325px, 47%, 520px)); }
+.body.with-browser {
+  --browser-pane-width: clamp(325px, var(--preferred-browser-width, clamp(325px, 47%, 520px)), calc(100% - 320px));
+  grid-template-columns: minmax(0,1fr) minmax(0,var(--browser-pane-width));
+}
 .browser-panel {
   grid-area: 1 / 2; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
   border-inline-start: 1px solid var(--line); background: var(--paper);
@@ -301,21 +304,25 @@ h1 { font-size: 16px; font-weight: 680; overflow: hidden; text-overflow: ellipsi
 .browser-empty > svg { width: 33px; height: 33px; opacity: .45; }
 .browser-problem { margin: 0; padding: 6px 10px; font-size: 12px; color: var(--rose); overflow-wrap: anywhere; }
 .body.review-expanded { --review-pane-width: 100%; }
-.body.review-resizing { transition: none; }
-.body.review-resizing, .body.review-resizing * { cursor: col-resize; user-select: none; }
-.review-divider {
+.body.pane-resizing { transition: none; }
+.body.pane-resizing, .body.pane-resizing * { cursor: col-resize; user-select: none; }
+.pane-divider {
   position: absolute; grid-area: 1 / 2 / 2 / 3; inset-block: 0; inset-inline-start: -6px;
   z-index: 3; width: 12px; cursor: col-resize; touch-action: none; user-select: none;
 }
-.review-divider::before, .review-divider span { position: absolute; left: 50%; translate: -50% 0; }
-.review-divider::before { content: ""; inset-block: 0; width: 2px; }
-.review-divider span {
+.pane-divider::before, .pane-divider span { position: absolute; left: 50%; translate: -50% 0; }
+.pane-divider::before { content: ""; inset-block: 0; width: 2px; }
+.pane-divider span {
   top: 50%; translate: -50% -50%; width: 4px; height: 30px;
   border-radius: 2px; background: var(--line-strong); pointer-events: none;
 }
-.review-divider:focus-visible { outline: none; }
-.review-divider:is(:hover, :focus-visible)::before, .review-resizing .review-divider::before { background: var(--active); opacity: .58; }
-.review-divider:is(:hover, :focus-visible) span, .review-resizing .review-divider span { background: var(--active); }
+.pane-divider:focus-visible { outline: none; }
+.pane-divider:is(:hover, :focus-visible)::before, .pane-resizing .pane-divider::before { background: var(--active); opacity: .58; }
+.pane-divider:is(:hover, :focus-visible) span, .pane-resizing .pane-divider span { background: var(--active); }
+/* Keep the browser's drag target outside the native webpage surface. */
+.browser-divider { inset-inline-start: -12px; }
+.browser-divider::before, .browser-divider span { left: auto; right: 0; translate: 0; }
+.browser-divider span { translate: 0 -50%; }
 .chat {
   display: flex; flex-direction: column; min-height: 0; min-width: 0;
   transition: opacity var(--motion) var(--ease), visibility var(--motion);
@@ -978,7 +985,12 @@ button.undo-trigger:hover { color: var(--active); background: var(--tint); }
 
 @media (max-width: 980px) {
   .body, .body.with-review, .body.with-browser { grid-template-columns: minmax(0,1fr); }
-  .browser-panel { grid-area: auto; position: absolute; inset: 0 0 0 auto; width: min(100%, 454px); z-index: 2; box-shadow: -10px 0 25px light-dark(rgb(12 22 48 / .12), rgb(0 0 0 / .24)); }
+  .body.with-browser {
+    --browser-pane-max: calc(100% - 24px);
+    --browser-pane-width: clamp(min(325px, var(--browser-pane-max)), var(--preferred-browser-width, 454px), var(--browser-pane-max));
+  }
+  .browser-panel { grid-area: auto; position: absolute; inset: 0 0 0 auto; width: var(--browser-pane-width); z-index: 2; box-shadow: -10px 0 25px light-dark(rgb(12 22 48 / .12), rgb(0 0 0 / .24)); }
+  .browser-divider { grid-area: auto; inset-inline-start: auto; inset-inline-end: var(--browser-pane-width); }
   .review { position: absolute; inset: 0 0 0 auto; width: min(100%, 454px); z-index: 2; box-shadow: -10px 0 25px light-dark(rgb(12 22 48 / .12), rgb(0 0 0 / .24)); }
   .review { transition: width var(--layout) var(--ease); }
   .review:is(.drawer-enter-active, .drawer-leave-active) {

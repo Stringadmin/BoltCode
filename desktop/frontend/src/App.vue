@@ -11,8 +11,8 @@ import ChatMessages from './ChatMessages.vue'
 import DesktopToolsDialog from './DesktopToolsDialog.vue'
 import FileMentions from './FileMentions.vue'
 import ModelPicker from './ModelPicker.vue'
+import PaneDivider from './PaneDivider.vue'
 import ReviewPanel from './ReviewPanel.vue'
-import ReviewDivider from './ReviewDivider.vue'
 import SettingsDialog from './SettingsDialog.vue'
 import UndoDialog from './UndoDialog.vue'
 import WindowControls from './WindowControls.vue'
@@ -57,6 +57,8 @@ const approval = ref<Approval>()
 const browserAvailable = ref(false)
 const browserOpen = ref(false)
 const browserToggle = ref<HTMLButtonElement>()
+const browserWidth = ref<number>()
+const browserResizing = ref(false)
 const reviewOpen = ref(false)
 const reviewExpanded = ref(false)
 const reviewWidth = ref<number>()
@@ -209,8 +211,13 @@ function writePreference(key: string, value: string) {
   } catch { /* The in-memory draft remains editable if storage is unavailable. */ }
 }
 
-function saveReviewWidth() {
-  writePreference('review-width', reviewWidth.value === undefined ? '' : String(reviewWidth.value))
+function readPaneWidth(key: string) {
+  const width = Number(readPreference(key))
+  return Number.isFinite(width) && width > 0 ? width : undefined
+}
+
+function savePaneWidth(key: string, width: number | undefined) {
+  writePreference(key, width === undefined ? '' : String(width))
 }
 
 function updateViewport() {
@@ -1223,8 +1230,8 @@ onMounted(async () => {
   if (scroll.value) scrollObserver.observe(scroll.value)
   if (conversation.value) scrollObserver.observe(conversation.value)
   sidebarPreference.value = readPreference('sidebar')
-  const savedWidth = Number(readPreference('review-width'))
-  if (Number.isFinite(savedWidth) && savedWidth > 0) reviewWidth.value = savedWidth
+  reviewWidth.value = readPaneWidth('review-width')
+  browserWidth.value = readPaneWidth('browser-width')
   window.addEventListener('resize', updateViewport)
   void browserNative<boolean>('Available').then((available) => { browserAvailable.value = available }).catch(report)
   try {
@@ -1336,8 +1343,9 @@ onUnmounted(() => {
           title="内置浏览器" :aria-expanded="browserOpen" aria-controls="browser-drawer" @click="toggleBrowser"><Globe /></button>
         <WindowControls ref="windowControls" @error="report" />
       </header>
-      <div class="body" :class="{ 'with-review': reviewOpen, 'review-expanded': reviewExpanded, 'review-resizing': reviewResizing, 'with-browser': browserOpen }"
-        :style="{ '--preferred-review-width': reviewWidth === undefined ? undefined : reviewWidth + 'px' }">
+      <div class="body" :class="{ 'with-review': reviewOpen, 'review-expanded': reviewExpanded, 'pane-resizing': reviewResizing || browserResizing, 'with-browser': browserOpen }"
+        :style="{ '--preferred-review-width': reviewWidth === undefined ? undefined : reviewWidth + 'px',
+          '--preferred-browser-width': browserWidth === undefined ? undefined : browserWidth + 'px' }">
         <div class="chat" :inert="reviewOverlay || reviewExpanded || browserOverlay">
           <div ref="scroll" class="scroll" tabindex="0" aria-label="对话内容" @scroll.passive="markScroll"
             @wheel.passive="scrollWheel" @keydown="scrollKey" @touchmove.passive="pauseFollowing">
@@ -1507,8 +1515,11 @@ onUnmounted(() => {
             :project-checks="appState.projectChecks" :check-run-id="appState.checkRunId" :agent-busy="!!running" @configure="openProjectSettings"
             @close="closeReview(true)" @expand="reviewExpanded = !reviewExpanded" @merged="refresh().catch(report)" />
         </Transition>
-        <ReviewDivider v-if="reviewSplit" v-model="reviewWidth" @resizing="reviewResizing = $event" @save="saveReviewWidth" />
+        <PaneDivider v-if="reviewSplit" v-model="reviewWidth" panel-id="changes-drawer" label="调整改动审查宽度"
+          :min-width="320" :remaining-width="320" @resizing="reviewResizing = $event" @save="savePaneWidth('review-width', reviewWidth)" />
         <BrowserPanel v-if="browserAvailable" :open="browserOpen" @close="closeBrowser()" />
+        <PaneDivider v-if="browserOpen" v-model="browserWidth" class="browser-divider" panel-id="browser-drawer" label="调整浏览器宽度"
+          :min-width="325" :remaining-width="browserOverlay ? 24 : 320" @resizing="browserResizing = $event" @save="savePaneWidth('browser-width', browserWidth)" />
       </div>
     </main>
     <SettingsDialog ref="settings" :state="appState" :rules="projectRules" :appearance="appearance"

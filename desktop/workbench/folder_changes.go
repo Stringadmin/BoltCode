@@ -105,7 +105,7 @@ func (r *folderRecorder) skip(name string) {
 	r.skipped[name] = true
 }
 
-func (r *folderRecorder) save(path string) (int, error) {
+func (r *folderRecorder) save(path string) ([]UndoFile, error) {
 	var changed []folderFileChange
 	for _, entry := range r.changes {
 		if !sameFolderVersion(entry.Before, entry.After) {
@@ -113,14 +113,18 @@ func (r *folderRecorder) save(path string) (int, error) {
 		}
 	}
 	if len(changed) == 0 {
-		return 0, nil
+		return nil, nil
 	}
 	slices.SortFunc(changed, func(a, b folderFileChange) int { return strings.Compare(a.Path, b.Path) })
 	raw, err := json.Marshal(changed)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return len(changed), fio.WriteFileAtomic(path, raw, 0o600)
+	files := make([]UndoFile, 0, len(changed))
+	for _, change := range changed {
+		files = append(files, folderUndoItem(change))
+	}
+	return files, fio.WriteFileAtomic(path, raw, 0o600)
 }
 
 func sameFolderVersion(a, b folderFileVersion) bool {
@@ -212,10 +216,7 @@ func (s *Service) FolderDiff(id, turnID, name string) (FolderChangeDetail, error
 func previewFolderUndo(root *os.Root, files []folderFileChange) UndoPreview {
 	view := UndoPreview{Partial: true, AlreadyRestored: len(files) > 0}
 	for _, change := range files {
-		file := UndoFile{Path: change.Path, Action: "恢复"}
-		if !change.Before.Exists {
-			file.Action = "移除"
-		}
+		file := folderUndoItem(change)
 		current, err := readFolderVersion(root, change.Path)
 		switch {
 		case err != nil:
@@ -230,6 +231,14 @@ func previewFolderUndo(root *os.Root, files []folderFileChange) UndoPreview {
 		view.Files = append(view.Files, file)
 	}
 	return view
+}
+
+func folderUndoItem(change folderFileChange) UndoFile {
+	file := UndoFile{Path: change.Path, Action: "恢复"}
+	if !change.Before.Exists {
+		file.Action = "移除"
+	}
+	return file
 }
 
 func restoreFolderFile(root *os.Root, change folderFileChange) error {

@@ -4,8 +4,55 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
+
+func TestReviewWarmCancelsAndWaitsOnClose(t *testing.T) {
+	s := &Service{}
+	s.mu.Lock()
+	old, finishOld := s.startReviewWarm()
+	current, finishCurrent := s.startReviewWarm()
+	s.mu.Unlock()
+	finishEarlier := sync.OnceFunc(finishOld)
+	defer finishEarlier()
+	finish := sync.OnceFunc(finishCurrent)
+	defer finish()
+	if old.Err() == nil || current.Err() != nil {
+		t.Fatal("a new warm job must replace the earlier one")
+	}
+	closed := make(chan struct{})
+	go func() {
+		Close(s)
+		close(closed)
+	}()
+	select {
+	case <-current.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("closing the service did not cancel prewarming")
+	}
+	select {
+	case <-closed:
+		t.Fatal("close returned before the warm job finished")
+	default:
+	}
+	finish()
+	select {
+	case <-closed:
+		t.Fatal("close returned before the replaced job finished")
+	default:
+	}
+	finishEarlier()
+	select {
+	case <-closed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("service did not finish closing")
+	}
+	if _, err := s.ReviewSeed("c_0a012bbb"); err == nil || !strings.Contains(err.Error(), "预载") {
+		t.Fatalf("closed service accepted a new warm request: %v", err)
+	}
+}
 
 func TestOpenReviewReusesOnlyAnUnchangedSnapshot(t *testing.T) {
 	repo := t.TempDir()
@@ -47,8 +94,20 @@ func TestOpenReviewReusesOnlyAnUnchangedSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	checkpoint, err := service.startCheckpoint(chat.ID, workdir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	write(workdir, "first.txt", "added file\n")
 	write(workdir, "selected.txt", "after1\n")
+	if err := service.finishCheckpoint(thread, &checkpoint); err != nil {
+		t.Fatal(err)
+	}
+	thread.Checkpoints = append(thread.Checkpoints, checkpoint)
+	seed, err := service.ReviewSeed(chat.ID)
+	if err != nil || seed.Token != "" || len(seed.Files) != 2 || !strings.Contains(seed.Patch, "+added file") {
+		t.Fatalf("finished snapshot seed: %+v, %v", seed, err)
+	}
 	beforeIndex := git(workdir, "write-tree")
 
 	first, err := service.OpenReview(chat.ID, "selected.txt")
@@ -87,6 +146,10 @@ func TestOpenReviewReusesOnlyAnUnchangedSnapshot(t *testing.T) {
 	}
 	if err := os.Remove(filepath.Join(workdir, "first.txt")); err != nil {
 		t.Fatal(err)
+	}
+	seed, err = service.ReviewSeed(chat.ID)
+	if err != nil || seed.Token != "" || len(seed.Files) != 2 {
+		t.Fatalf("pending snapshot should remain explicitly read-only: %+v, %v", seed, err)
 	}
 	fallback, err := service.OpenReview(chat.ID, "first.txt")
 	if err != nil || fallback.Selected != "selected.txt" || fallback.PatchError != "" {

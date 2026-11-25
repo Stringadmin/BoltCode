@@ -8,13 +8,14 @@ import { native, type ProjectChecks, type Review, type ReviewFile, type ReviewOp
 
 const props = defineProps<{
   chatId: string; open: boolean; merged: boolean; archived: boolean; expanded: boolean;
-  projectChecks: ProjectChecks; checkRunId: string; agentBusy: boolean
+  projectChecks: ProjectChecks; checkRunId: string; agentBusy: boolean; revision: string
 }>()
 const emit = defineEmits<{ close: []; merged: []; expand: []; configure: [] }>()
 const review = ref<Review>()
+const seed = ref<ReviewOpening>()
 const selected = ref('')
 const diff = ref('')
-const loading = ref(true)
+const loading = ref(false)
 const validated = ref(false)
 const loadingFile = ref(false)
 const merging = ref(false)
@@ -29,6 +30,7 @@ let version = 0
 let fileVersion = 0
 let checkVersion = 0
 let checkingStatus = false
+let seedVersion = 0
 let pollTimer: ReturnType<typeof setInterval> | undefined
 
 const selectedFile = computed(() => review.value?.files.find((file) => file.path === selected.value))
@@ -77,7 +79,26 @@ function filename(path: string) { return path.split('/').at(-1) || path }
 function folder(path: string) { return path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '' }
 function report(cause: unknown) { error.value = cause instanceof Error ? cause.message : String(cause) }
 
+function showSeed() {
+  if (review.value || !seed.value?.files.length) return
+  review.value = seed.value
+  selected.value = seed.value.selected
+  diff.value = seed.value.patch
+}
+
+async function warmReview() {
+  const generation = ++seedVersion
+  if (props.agentBusy) return
+  try {
+    const result = await native<ReviewOpening>('ReviewSeed', props.chatId)
+    if (generation !== seedVersion) return
+    seed.value = result
+    if (props.open && loading.value) showSeed()
+  } catch { /* The live review handles unavailable snapshots. */ }
+}
+
 async function scan() {
+  if (loading.value) return
   const generation = ++version
   loading.value = true
   loadingFile.value = false
@@ -85,19 +106,22 @@ async function scan() {
   confirming.value = false
   error.value = ''
   checkError.value = ''
+  showSeed()
   try {
-    const snapshot = await native<ReviewOpening>('OpenReview', props.chatId, selected.value)
+    const snapshot = await native<Review>('Review', props.chatId)
     if (generation !== version) return
-    const changedPatch = review.value?.token !== snapshot.token || selected.value !== snapshot.selected
+    const path = snapshot.files.find(file => file.path === selected.value)?.path || snapshot.files[0]?.path || ''
+    const cachedPatch = review.value?.token === snapshot.token && selected.value === path && !!diff.value
     review.value = snapshot
     verification.value = snapshot.verification || { checks: [], running: false, changed: false }
-    selected.value = snapshot.selected
-    diff.value = snapshot.patch
-    error.value = snapshot.patchError || ''
+    selected.value = path
     validated.value = true
-    loadingFile.value = false
     loading.value = false
-    if (changedPatch) await resetPatchScroll()
+    if (!cachedPatch) {
+      diff.value = ''
+      if (path && snapshot.token) await loadPatch(path, snapshot)
+      else await resetPatchScroll()
+    }
   } catch (cause) {
     if (generation === version) report(cause)
   } finally {
@@ -155,15 +179,19 @@ async function stopChecks() {
 async function navigate(file: ReviewFile) {
   const snapshot = review.value
   if (!snapshot || !validated.value || loading.value || (file.path === selected.value && !error.value)) return
+  await loadPatch(file.path, snapshot)
+}
+
+async function loadPatch(path: string, snapshot: Review) {
   const generation = version
   const request = ++fileVersion
-  selected.value = file.path
+  selected.value = path
   confirming.value = false
   error.value = ''
   diff.value = ''
   loadingFile.value = true
   try {
-    const next = await native<string>('Diff', props.chatId, snapshot.token, file.path)
+    const next = await native<string>('Diff', props.chatId, snapshot.token, path)
     if (generation !== version || request !== fileVersion) return
     diff.value = next
   } catch (cause) {
@@ -198,10 +226,10 @@ async function merge() {
 }
 
 async function onOpen() {
+  void scan()
   await nextTick()
   if (!props.open) return
   panel.value?.focus({ preventScroll: true })
-  void scan()
 }
 
 function checkWhileVisible() {
@@ -211,14 +239,21 @@ function checkWhileVisible() {
 watch([() => props.projectChecks?.build, () => props.projectChecks?.test, () => props.projectChecks?.typecheck, () => props.checkRunId],
   () => { void updateChecks() })
 watch(() => props.open, (open) => { if (open) void onOpen() })
+watch([() => props.revision, () => props.agentBusy], () => {
+  seed.value = undefined
+  if (props.open && !props.agentBusy) void scan()
+  else void warmReview()
+})
 onMounted(() => {
-  void onOpen()
+  void warmReview()
+  if (props.open) void onOpen()
   window.addEventListener('focus', checkWhileVisible)
   pollTimer = setInterval(checkWhileVisible, 4000)
 })
 onUnmounted(() => {
   version++
   checkVersion++
+  seedVersion++
   window.removeEventListener('focus', checkWhileVisible)
   clearInterval(pollTimer)
 })
@@ -227,7 +262,7 @@ onUnmounted(() => {
 <template>
   <aside id="changes-drawer" ref="panel" class="review" aria-label="改动审查" :aria-busy="loading" :inert="!open" tabindex="-1">
     <header class="review-heading">
-      <h2><Files /> 改动审查 <small v-if="loading && review" class="review-refreshing" role="status">正在核对…</small></h2>
+      <h2><Files /> 改动审查 <small v-if="review && !validated" class="review-refreshing" role="status">{{ loading ? '上次快照 · 正在核对…' : '上次快照' }}</small></h2>
       <div class="review-heading-actions">
         <button class="quiet-icon" type="button" title="修复对照" aria-label="修复对照" :disabled="loading || !review?.token"
           @click="repair?.show()"><GitCompareArrows /></button>
@@ -265,9 +300,9 @@ onUnmounted(() => {
         <section class="patch-shell" aria-label="文件差异">
           <header>
             <span :title="selected">{{ selectedFile?.path }}</span>
-            <CopyButton :text="diff" label="复制 Diff" />
+            <CopyButton :text="validated ? diff : ''" label="复制 Diff" />
           </header>
-          <p v-if="loadingFile" class="muted review-empty busy-label" role="status"><LoaderCircle class="spinning" />正在加载…</p>
+          <p v-if="loadingFile || (loading && !diff)" class="muted review-empty busy-label" role="status"><LoaderCircle class="spinning" />正在加载差异…</p>
           <div v-else ref="patch" class="patch" aria-label="代码差异" tabindex="0">
             <div class="patch-lines">
               <div v-for="(line, index) in lines" :key="index" class="diff-line" :class="line.kind">

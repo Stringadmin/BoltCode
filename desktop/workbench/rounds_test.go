@@ -131,6 +131,10 @@ func TestReferencesAndCheckpointSurviveRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	opening, err := reopened.UndoFileList(chat.ID, first.TurnID)
+	if err != nil || opening.Allowed || len(opening.Files) != 3 {
+		t.Fatalf("stored undo file list should be read-only: %+v, %v", opening, err)
+	}
 	preview, err := reopened.PreviewUndo(chat.ID, first.TurnID)
 	if err != nil || !preview.Allowed || len(preview.Files) != 3 {
 		t.Fatalf("persisted undo preview: %+v, %v", preview, err)
@@ -152,6 +156,16 @@ func TestReferencesAndCheckpointSurviveRestart(t *testing.T) {
 		t.Fatal("undo accepted a staged change")
 	}
 	git(workdir, "restore", "--staged", "change.txt")
+	marker := git(workdir, "rev-parse", "--path-format=absolute", "--git-path", "CHERRY_PICK_HEAD")
+	if err := os.WriteFile(marker, []byte(originalHead), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reopened.PreviewUndo(chat.ID, first.TurnID); err == nil {
+		t.Fatal("undo preview accepted an in-progress Git operation")
+	}
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
 	if err := reopened.UndoTurn(chat.ID, first.TurnID); err != nil {
 		t.Fatal(err)
 	}

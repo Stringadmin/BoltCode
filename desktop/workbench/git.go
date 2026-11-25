@@ -197,6 +197,63 @@ func (s *Service) Review(id string) (Review, error) {
 	return next.Review, nil
 }
 
+// ReviewSeed reads the last finished snapshot for display while Review checks the live worktree.
+// It deliberately never returns a token for review actions.
+func (s *Service) ReviewSeed(id string) (ReviewOpening, error) {
+	s.mu.Lock()
+	if s.closed || s.active != nil {
+		s.mu.Unlock()
+		return ReviewOpening{}, errors.New("当前无法预载改动审查")
+	}
+	thread, err := s.chat(id)
+	if err != nil {
+		s.mu.Unlock()
+		return ReviewOpening{}, err
+	}
+	repo, start := thread.Repository, thread.Start
+	view := ReviewOpening{Review: Review{Base: thread.Base, Files: []ReviewFile{}}}
+	var tree string
+	for _, checkpoint := range slices.Backward(thread.Checkpoints) {
+		if checkpoint.After != "" {
+			if !checkpoint.Undone {
+				tree = checkpoint.After
+			}
+			break
+		}
+	}
+	if start == "" || tree == "" {
+		s.mu.Unlock()
+		return view, nil
+	}
+	ctx, finish := s.startReviewWarm()
+	s.mu.Unlock()
+	defer finish()
+	raw, err := runGitInputContext(ctx, repo, "", nil, "diff", "--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", start, tree, "--")
+	if err == nil {
+		view.Files, err = reviewFiles(raw)
+	}
+	if err == nil && len(view.Files) != 0 {
+		view.Selected = view.Files[0].Path
+		view.Patch, _ = reviewPatch(ctx, repo, start, tree, view.Selected)
+	}
+	return view, errors.Join(ctx.Err(), err)
+}
+
+// The service lock must be held when starting a warm job, so Close can wait
+// after preventing new jobs from being admitted.
+func (s *Service) startReviewWarm() (context.Context, func()) {
+	if s.reviewWarmCancel != nil {
+		s.reviewWarmCancel()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s.reviewWarmCancel = cancel
+	s.reviewWarmJobs.Add(1)
+	return ctx, func() {
+		cancel()
+		s.reviewWarmJobs.Done()
+	}
+}
+
 // OpenReview returns the file list and the initial patch from one snapshot.
 func (s *Service) OpenReview(id, selected string) (ReviewOpening, error) {
 	view, err := s.Review(id)
@@ -264,20 +321,9 @@ func (s *Service) Diff(id, token, file string) (string, error) {
 	if ok {
 		return cached, nil
 	}
-	raw, err := runGit(repo, "", "--literal-pathspecs", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", start, tree, "--", file)
+	patch, err := reviewPatch(context.Background(), repo, start, tree, file)
 	if err != nil {
 		return "", err
-	}
-	const limit = 256 << 10
-	var patch string
-	if len(raw) > limit {
-		end := limit
-		for end > 0 && !utf8.RuneStart(raw[end]) {
-			end--
-		}
-		patch = string(raw[:end]) + "\n… 差异显示已截断"
-	} else {
-		patch = string(raw)
 	}
 	s.mu.Lock()
 	// Bound the cache to the active snapshot and a small set of files.
@@ -289,6 +335,22 @@ func (s *Service) Diff(id, token, file string) (string, error) {
 	}
 	s.mu.Unlock()
 	return patch, nil
+}
+
+func reviewPatch(ctx context.Context, repo, start, tree, file string) (string, error) {
+	raw, err := runGitInputContext(ctx, repo, "", nil, "--literal-pathspecs", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", start, tree, "--", file)
+	if err != nil {
+		return "", err
+	}
+	const limit = 256 << 10
+	if len(raw) > limit {
+		end := limit
+		for end > 0 && !utf8.RuneStart(raw[end]) {
+			end--
+		}
+		return string(raw[:end]) + "\n… 差异显示已截断", nil
+	}
+	return string(raw), nil
 }
 
 func (s *Service) Merge(id, token string) error {
@@ -443,11 +505,20 @@ func cleanTarget(thread *storedChat, expected string) error {
 }
 
 func checkGitOperations(workdir string) error {
-	for _, marker := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"} {
-		path, err := gitText(workdir, "rev-parse", "--path-format=absolute", "--git-path", marker)
-		if err != nil {
-			return err
-		}
+	markers := []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"}
+	args := []string{"rev-parse", "--path-format=absolute"}
+	for _, marker := range markers {
+		args = append(args, "--git-path", marker)
+	}
+	output, err := gitText(workdir, args...)
+	if err != nil {
+		return err
+	}
+	paths := strings.Split(strings.ReplaceAll(output, "\r\n", "\n"), "\n")
+	if len(paths) != len(markers) {
+		return errors.New("无法检查进行中的 Git 操作")
+	}
+	for _, path := range paths {
 		if _, err := os.Stat(path); err == nil {
 			return errors.New("工作区有进行中的 Git 操作")
 		} else if !errors.Is(err, os.ErrNotExist) {
@@ -467,10 +538,18 @@ func runGit(dir, index string, args ...string) ([]byte, error) {
 }
 
 func runGitInput(dir, index string, input []byte, args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	return runGitInputContext(context.Background(), dir, index, input, args...)
+}
+
+func runGitInputContext(parent context.Context, dir, index string, input []byte, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(parent, 60*time.Second)
 	defer cancel()
 	args = append([]string{"--no-pager", "-c", "core.quotePath=false"}, args...)
 	cmd := exec.CommandContext(ctx, "git", args...)
+	if parent.Done() != nil {
+		subprocess.CancelCommandTree(cmd)
+		cmd.WaitDelay = 2 * time.Second
+	}
 	cmd.Dir = dir
 	if input != nil {
 		cmd.Stdin = bytes.NewReader(input)

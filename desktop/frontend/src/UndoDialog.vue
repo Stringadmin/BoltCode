@@ -26,6 +26,12 @@ async function load() {
   error.value = ''
   loading.value = true
   try {
+    try {
+      const overview = await native<UndoPreview>('UndoFileList', target.chat, target.turn)
+      if (generation !== request) return
+      if (overview.files?.length) preview.value = overview
+    } catch { /* The live preview supplies the final error. */ }
+    if (generation !== request || !target) return
     const result = await native<UndoPreview>('PreviewUndo', target.chat, target.turn)
     if (generation === request) {
       preview.value = result
@@ -94,18 +100,19 @@ defineExpose({ show })
       <header><h2 id="undo-title"><RotateCcw /> {{ preview?.partial ? '文件夹改动预览' : '撤回本轮改动' }}</h2>
         <button type="button" class="quiet-icon" aria-label="关闭撤回预览" :disabled="applying" @click="dialog?.close()"><X /></button>
       </header>
-      <p v-if="loading" class="muted busy-label" role="status"><LoaderCircle class="spinning" /> 正在比对当前工作区…</p>
-      <p v-else-if="error" class="failure" role="alert">{{ error }}</p>
-      <template v-else-if="preview">
-        <p v-if="preview.alreadyRestored" class="muted">这些文件已经恢复，可以确认撤回记录。</p>
+      <p v-if="error" class="failure" role="alert">{{ error }}</p>
+      <p v-else-if="loading" class="muted busy-label" role="status"><LoaderCircle class="spinning" /> 正在比对当前工作区…</p>
+      <template v-if="preview && !error">
+        <p v-if="loading" class="sr-only">以下是本轮记录的改动文件。</p>
+        <p v-else-if="preview.alreadyRestored" class="muted">这些文件已经恢复，可以确认撤回记录。</p>
         <p v-else-if="preview.partial" class="muted">点击文件查看改前、改后内容，勾选要恢复的文件。</p>
         <p v-else class="muted">会恢复下列工作区文件。对话记录和 Git 提交会保留。</p>
         <ul class="undo-files" :class="{ 'folder-undo-files': preview.partial }">
           <li v-for="file in preview.files" :key="file.path">
             <input v-if="preview.partial" v-model="selected" :value="file.path" type="checkbox" :aria-label="'恢复 ' + file.path"
-              :disabled="applying || !!file.block || file.restored">
+              :disabled="loading || applying || !!file.block || file.restored">
             <FileCode2 v-else />
-            <button v-if="preview.partial" class="folder-undo-path" type="button" :aria-expanded="detailPath === file.path" @click="viewFile(file.path)">{{ file.path }}</button>
+            <button v-if="preview.partial" class="folder-undo-path" type="button" :disabled="loading" :aria-expanded="detailPath === file.path" @click="viewFile(file.path)">{{ file.path }}</button>
             <span v-else :title="file.path">{{ file.path }}</span>
             <span :class="{ failure: file.block }">{{ file.block || (file.restored || preview.alreadyRestored ? '已恢复' : file.action) }}</span>
           </li>

@@ -151,8 +151,8 @@ func TestFolderUndoLeavesSubsequentUserEditsAlone(t *testing.T) {
 	write("second.txt", "agent edit")
 	finish()
 	const turn = "r_1234abcd"
-	if count, err := recorder.save(folderCheckpointPath(service.root, chat.ID, turn)); err != nil || count != 2 {
-		t.Fatalf("save two edits: count=%d, err=%v", count, err)
+	if files, err := recorder.save(folderCheckpointPath(service.root, chat.ID, turn)); err != nil || len(files) != 2 {
+		t.Fatalf("save two edits: count=%d, err=%v", len(files), err)
 	}
 	write("second.txt", "user edit")
 	preview, err := service.PreviewUndo(chat.ID, turn)

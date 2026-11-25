@@ -42,13 +42,14 @@ type Message struct {
 }
 
 type TurnResult struct {
-	Files   int    `json:"files"`
-	Folder  bool   `json:"folder,omitempty"`
-	Skipped int    `json:"skipped,omitempty"`
-	Status  string `json:"status"`
-	Passed  int    `json:"passed"`
-	Failed  int    `json:"failed"`
-	Pending int    `json:"pending"`
+	Files       int        `json:"files"`
+	Folder      bool       `json:"folder,omitempty"`
+	Skipped     int        `json:"skipped,omitempty"`
+	Status      string     `json:"status"`
+	Passed      int        `json:"passed"`
+	Failed      int        `json:"failed"`
+	Pending     int        `json:"pending"`
+	FolderFiles []UndoFile `json:"folderFiles,omitempty"`
 }
 
 type Chat struct {
@@ -140,16 +141,18 @@ type execution struct {
 }
 
 type Service struct {
-	mu           sync.Mutex
-	root         string
-	data         storage
-	active       *execution
-	checking     *verificationRun
-	closed       bool
-	chooseFolder func() (string, error)
-	emit         func(Event)
-	review       *snapshot
-	toolMemory   toolMemoryPolicy
+	mu               sync.Mutex
+	root             string
+	data             storage
+	active           *execution
+	checking         *verificationRun
+	closed           bool
+	chooseFolder     func() (string, error)
+	emit             func(Event)
+	review           *snapshot
+	reviewWarmCancel context.CancelFunc
+	reviewWarmJobs   sync.WaitGroup
+	toolMemory       toolMemoryPolicy
 }
 
 func New(root string, chooseFolder func() (string, error), emit func(Event)) (*Service, error) {
@@ -528,6 +531,9 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	run := &execution{id: id, cancel: cancel, done: make(chan struct{})}
+	if s.reviewWarmCancel != nil {
+		s.reviewWarmCancel()
+	}
 	s.active = run
 	s.review = nil
 	engine := &agent.Agent{
@@ -565,22 +571,20 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 			checkpointErr = fmt.Errorf("本轮文件检查点无法完成：%w", checkpointErr)
 		} else if pending.After != "" {
 			thread.Messages[messageIndex].Undoable = true
-			if raw, err := runGit(thread.Repository, "", "diff", "--numstat", "-z", "--no-renames", pending.Before, pending.After, "--"); err == nil {
-				if files, err := reviewFiles(raw); err == nil {
-					result.Files = len(files)
-				}
-			}
+			result.Files = len(pending.Files)
 			thread.workspaceFacts(workdir, true)
 		} else {
 			thread.Checkpoints = thread.Checkpoints[:len(thread.Checkpoints)-1]
 		}
 	}
 	if recorder != nil {
-		result.Files, checkpointErr = recorder.save(folderCheckpointPath(s.root, id, turnID))
+		result.FolderFiles, checkpointErr = recorder.save(folderCheckpointPath(s.root, id, turnID))
+		result.Files = len(result.FolderFiles)
 		result.Skipped = len(recorder.skipped)
 		if checkpointErr != nil {
 			result.Skipped += result.Files
 			result.Files = 0
+			result.FolderFiles = nil
 		}
 		thread.Messages[messageIndex].Undoable = result.Files > 0 && checkpointErr == nil
 		thread.workspaceFacts(workdir, true)
@@ -624,7 +628,7 @@ func (s *Service) Stop(id string) {
 	}
 }
 
-// Close stops the current turn and any verification before the runtime exits.
+// Close stops running turns, verification and review prewarming before the runtime exits.
 func Close(s *Service) {
 	s.mu.Lock()
 	s.closed = true
@@ -636,6 +640,9 @@ func Close(s *Service) {
 	if checking != nil {
 		checking.cancel()
 	}
+	if s.reviewWarmCancel != nil {
+		s.reviewWarmCancel()
+	}
 	s.mu.Unlock()
 	if run != nil {
 		<-run.done
@@ -643,6 +650,7 @@ func Close(s *Service) {
 	if checking != nil {
 		<-checking.done
 	}
+	s.reviewWarmJobs.Wait()
 }
 
 func (s *Service) AnswerApproval(id string, approved bool) {

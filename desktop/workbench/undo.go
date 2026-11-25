@@ -5,17 +5,19 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/Stringadmin/BoltCode/internal/agent"
 	"github.com/Stringadmin/BoltCode/internal/idgen"
 )
 
 type roundCheckpoint struct {
-	ID      string   `json:"id"`
-	Before  string   `json:"before"`
-	After   string   `json:"after,omitempty"`
-	Ignored []string `json:"ignored,omitempty"`
-	Undone  bool     `json:"undone,omitempty"`
+	ID      string     `json:"id"`
+	Before  string     `json:"before"`
+	After   string     `json:"after,omitempty"`
+	Ignored []string   `json:"ignored,omitempty"`
+	Undone  bool       `json:"undone,omitempty"`
+	Files   []UndoFile `json:"files,omitempty"`
 }
 
 type UndoFile struct {
@@ -74,10 +76,11 @@ func (s *Service) finishCheckpoint(thread *storedChat, checkpoint *roundCheckpoi
 		return err
 	}
 	checkpoint.After = tree
+	checkpoint.Files, _ = checkpointUndoFiles(workdir, checkpoint)
 	return nil
 }
 
-func (s *Service) undoCheckpoint(id, turnID string) (*storedChat, *roundCheckpoint, string, error) {
+func (s *Service) undoRecord(id, turnID string) (*storedChat, *roundCheckpoint, string, error) {
 	if s.active != nil || s.checking != nil || s.closed {
 		return nil, nil, "", errors.New("请在任务结束后撤回改动")
 	}
@@ -97,14 +100,50 @@ func (s *Service) undoCheckpoint(id, turnID string) (*storedChat, *roundCheckpoi
 	if index < 0 {
 		return nil, nil, "", errors.New("这一轮没有可撤回的文件改动")
 	}
-	workdir := s.worktree(thread.ID)
-	if err := validateWorktree(thread, workdir); err != nil {
+	return thread, &thread.Checkpoints[index], s.worktree(thread.ID), nil
+}
+
+func (s *Service) undoCheckpoint(id, turnID string) (*storedChat, *roundCheckpoint, string, error) {
+	thread, checkpoint, workdir, err := s.undoRecord(id, turnID)
+	if err != nil {
 		return nil, nil, "", err
 	}
-	if err := checkGitOperations(workdir); err != nil {
+	var validation, operation error
+	var checks sync.WaitGroup
+	checks.Go(func() { validation = validateWorktree(thread, workdir) })
+	checks.Go(func() { operation = checkGitOperations(workdir) })
+	checks.Wait()
+	if err := errors.Join(validation, operation); err != nil {
 		return nil, nil, "", err
 	}
-	return thread, &thread.Checkpoints[index], workdir, nil
+	return thread, checkpoint, workdir, nil
+}
+
+// UndoFileList exposes the immutable file list before checking current files.
+func (s *Service) UndoFileList(id, turnID string) (UndoPreview, error) {
+	s.mu.Lock()
+	if thread, err := s.chat(id); err == nil && thread.FolderWorkspace {
+		for _, message := range thread.Messages {
+			if message.TurnID == turnID && message.TurnResult != nil && len(message.TurnResult.FolderFiles) != 0 {
+				view := UndoPreview{Files: slices.Clone(message.TurnResult.FolderFiles), Partial: true}
+				s.mu.Unlock()
+				return view, nil
+			}
+		}
+		s.mu.Unlock()
+		return UndoPreview{Partial: true}, nil
+	}
+	_, checkpoint, workdir, err := s.undoRecord(id, turnID)
+	var record roundCheckpoint
+	if err == nil {
+		record = *checkpoint
+	}
+	s.mu.Unlock()
+	if err != nil {
+		return UndoPreview{}, err
+	}
+	files, err := checkpointUndoFiles(workdir, &record)
+	return UndoPreview{Files: files}, err
 }
 
 func (s *Service) PreviewUndo(id, turnID string) (UndoPreview, error) {
@@ -125,43 +164,50 @@ func (s *Service) PreviewUndo(id, turnID string) (UndoPreview, error) {
 	return s.previewCheckpoint(workdir, checkpoint)
 }
 
-func (s *Service) previewCheckpoint(workdir string, checkpoint *roundCheckpoint) (UndoPreview, error) {
+func checkpointUndoFiles(workdir string, checkpoint *roundCheckpoint) ([]UndoFile, error) {
+	if checkpoint.Files != nil {
+		return slices.Clone(checkpoint.Files), nil
+	}
 	raw, err := runGit(workdir, "", "diff", "--name-status", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", checkpoint.Before, checkpoint.After, "--")
 	if err != nil {
-		return UndoPreview{}, err
+		return nil, err
 	}
 	fields := gitPaths(raw)
 	if len(fields)%2 != 0 {
-		return UndoPreview{}, errors.New("Git 返回了无法解析的撤回文件列表")
+		return nil, errors.New("Git 返回了无法解析的撤回文件列表")
 	}
-	current, err := s.worktreeTree(workdir, "HEAD")
-	if err != nil {
-		return UndoPreview{}, err
+	files := make([]UndoFile, 0, len(fields)/2)
+	for i := 0; i < len(fields); i += 2 {
+		file := UndoFile{Path: fields[i+1], Action: "恢复"}
+		if fields[i] == "A" {
+			file.Action = "移除"
+		}
+		files = append(files, file)
 	}
-	againstAfter, err := diffPathSet(workdir, checkpoint.After, current)
-	if err != nil {
-		return UndoPreview{}, err
+	return files, nil
+}
+
+func (s *Service) previewCheckpoint(workdir string, checkpoint *roundCheckpoint) (UndoPreview, error) {
+	var files []UndoFile
+	var againstAfter, againstBefore map[string]bool
+	var filesErr, beforeErr, afterErr error
+	var checks sync.WaitGroup
+	checks.Go(func() { files, filesErr = checkpointUndoFiles(workdir, checkpoint) })
+	current, treeErr := s.worktreeTree(workdir, "HEAD")
+	if treeErr == nil {
+		checks.Go(func() { againstBefore, beforeErr = diffPathSet(workdir, checkpoint.Before, current) })
+		checks.Go(func() { againstAfter, afterErr = diffPathSet(workdir, checkpoint.After, current) })
 	}
-	againstBefore, err := diffPathSet(workdir, checkpoint.Before, current)
-	if err != nil {
+	checks.Wait()
+	if err := errors.Join(filesErr, treeErr, beforeErr, afterErr); err != nil {
 		return UndoPreview{}, err
 	}
 	staged, err := diffPathSet(workdir, "--cached", "HEAD")
 	if err != nil {
 		return UndoPreview{}, err
 	}
-	preview := UndoPreview{Files: []UndoFile{}, Allowed: len(fields) != 0, AlreadyRestored: len(fields) != 0}
-	for i := 0; i < len(fields); i += 2 {
-		name := fields[i+1]
-		if againstBefore[name] {
-			preview.AlreadyRestored = false
-		}
-		file := UndoFile{Path: name, Action: "恢复"}
-		if fields[i] == "A" {
-			file.Action = "移除"
-		}
-		preview.Files = append(preview.Files, file)
-	}
+	preview := UndoPreview{Files: files, Allowed: len(files) != 0, AlreadyRestored: len(files) != 0 &&
+		!slices.ContainsFunc(files, func(file UndoFile) bool { return againstBefore[file.Path] })}
 	if preview.AlreadyRestored {
 		return preview, nil
 	}
@@ -201,7 +247,9 @@ func (s *Service) UndoTurn(id, turnID string) error {
 	if err != nil {
 		return err
 	}
-	preview, err := s.previewCheckpoint(workdir, checkpoint)
+	live := *checkpoint
+	live.Files = nil
+	preview, err := s.previewCheckpoint(workdir, &live)
 	if err != nil {
 		return err
 	}

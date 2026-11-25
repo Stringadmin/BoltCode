@@ -50,7 +50,6 @@ const toast = ref<{ text: string; kind: 'info' | 'success' | 'error' }>()
 const streaming = ref('')
 const approval = ref<Approval>()
 const reviewOpen = ref(false)
-const reviewChat = ref('')
 const reviewExpanded = ref(false)
 const reviewWidth = ref<number>()
 const reviewResizing = ref(false)
@@ -103,6 +102,7 @@ let toastTimer: ReturnType<typeof setTimeout> | undefined
 let memoryRequest = 0
 
 const chat = computed(() => appState.value.chats.find((item) => item.id === selected.value))
+const reviewRevision = computed(() => `${chat.value?.messages?.length ?? 0}:${chat.value?.messages?.filter(item => item.undone).length ?? 0}`)
 const folderWorkspace = computed(() => chat.value ? !!chat.value.folderWorkspace : appState.value.folderWorkspace)
 const projectRules = computed(() => chat.value?.messages?.findLast(message => message.role === 'user')?.projectRules || [])
 const modelGroups = computed(() => {
@@ -970,7 +970,6 @@ function openReview(event?: MouseEvent) {
   if (!chat.value?.branch || running.value) return
   const trigger = event?.currentTarget
   reviewAnchor = trigger instanceof HTMLElement ? trigger : undefined
-  reviewChat.value = chat.value.id
   reviewOpen.value = true
 }
 
@@ -1324,7 +1323,7 @@ onUnmounted(() => {
           <button v-if="reviewOverlay" class="drawer-scrim" type="button" aria-label="返回对话" @click="closeReview(true)"></button>
         </Transition>
         <Transition name="drawer">
-          <ReviewPanel v-if="chat && reviewChat === chat.id" v-show="reviewOpen" :key="chat.id" :open="reviewOpen"
+          <ReviewPanel v-if="chat?.branch" v-show="reviewOpen" :key="chat.id" :open="reviewOpen" :revision="reviewRevision"
             :chat-id="chat.id" :merged="chat.merged" :archived="!!chat.archived" :expanded="reviewExpanded"
             :project-checks="appState.projectChecks" :check-run-id="appState.checkRunId" :agent-busy="!!running" @configure="openProjectSettings"
             @close="closeReview(true)" @expand="reviewExpanded = !reviewExpanded" @merged="refresh().catch(report)" />

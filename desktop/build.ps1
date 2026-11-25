@@ -1,6 +1,6 @@
 param(
     [ValidatePattern('^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$')]
-    [string]$Version = '0.1.0-beta.2',
+    [string]$Version = '0.1.0-beta.3',
     [string]$Output = (Join-Path $PSScriptRoot 'bin/BoltCode.exe')
 )
 

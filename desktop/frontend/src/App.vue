@@ -807,6 +807,13 @@ async function loadWorkspaceMemory() {
   }
 }
 
+function closeWorkspaceMemory(restoreFocus = false) {
+  const menu = memoryMenu.value
+  if (!menu?.open) return
+  menu.open = false
+  if (restoreFocus) menu.querySelector('summary')?.focus({ preventScroll: true })
+}
+
 async function openThreadMenu(event: MouseEvent | KeyboardEvent, item: Chat) {
   if (controlsBusy.value || choosing.value) return
   const anchor = event.currentTarget
@@ -933,10 +940,8 @@ function closeOverlay(event: KeyboardEvent) {
   if (event.defaultPrevented || document.querySelector('dialog[open]')) return
   if (CSS.supports('selector(select:open)') && document.querySelector('.menu-select:open')) return
   if (threadMenu.value) closeThreadMenu(true)
-  else if (memoryMenu.value?.open) {
-    memoryMenu.value.open = false
-    memoryMenu.value.querySelector('summary')?.focus()
-  } else if (projects.value?.open) projects.value.open = false
+  else if (memoryMenu.value?.open) closeWorkspaceMemory(true)
+  else if (projects.value?.open) projects.value.open = false
   else if (reviewExpanded.value) reviewExpanded.value = false
   else closeReview(true)
 }
@@ -1249,16 +1254,19 @@ onUnmounted(() => {
                 <button class="mention-toggle" type="button" aria-label="引用工作区文件" title="引用工作区文件 · @"
                   :aria-expanded="fileMentions?.open || false" :disabled="!appState.repository || initializing || references.length >= 6"
                   @click="insertReferenceTrigger"><AtSign /></button>
-                <details v-if="(chat?.branch || chat?.folderWorkspace) && !controlsBusy" ref="memoryMenu" class="workspace-memory-menu" @toggle="loadWorkspaceMemory">
-                  <summary class="mention-toggle" aria-label="工作区记忆" title="工作区记忆"><History /></summary>
-                  <div class="workspace-memory-popover">
-                    <strong>工作区记忆</strong>
+                <details v-if="(chat?.branch || chat?.folderWorkspace) && !controlsBusy" ref="memoryMenu" class="workspace-memory-menu" @toggle.self="loadWorkspaceMemory">
+                  <summary class="mention-toggle" aria-label="工作区记忆" title="工作区记忆" aria-controls="workspace-memory-panel"><History /></summary>
+                  <section id="workspace-memory-panel" class="workspace-memory-popover" aria-labelledby="workspace-memory-heading">
+                    <header class="workspace-memory-header">
+                      <History aria-hidden="true" /><h2 id="workspace-memory-heading">工作区记忆</h2>
+                      <button class="quiet-icon" type="button" aria-label="关闭工作区记忆" title="关闭" @click="closeWorkspaceMemory(true)"><X /></button>
+                    </header>
                     <p v-if="memoryError" class="memory-empty" role="status">{{ memoryError }}</p>
-                    <p v-else-if="!workspaceMemory" class="memory-empty" role="status">正在核对…</p>
+                    <p v-else-if="!workspaceMemory" class="memory-empty" role="status">正在读取记忆…</p>
                     <p v-else-if="!workspaceMemory.facts?.length && !workspaceMemory.checks?.length && !workspaceMemory.toolLessons?.length && !workspaceMemory.notes?.length"
                       class="memory-empty">这条对话暂无记忆。</p>
                     <WorkspaceMemoryList v-else :memory="workspaceMemory" />
-                  </div>
+                  </section>
                 </details>
                 <ModelPicker v-if="appState.models.length" ref="modelPicker" :model="appState.model" :groups="modelGroups" :disabled="controlsBusy"
                   @select="changeModel" @opened="modelPickerOpened" />

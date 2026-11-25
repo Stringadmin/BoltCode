@@ -1,8 +1,22 @@
 <script setup lang="ts">
-import { CircleCheck, FileJson, NotebookPen } from '@lucide/vue'
+import { computed, ref } from 'vue'
+import { ChevronDown, CircleCheck, FileJson, FileText, NotebookPen, Terminal } from '@lucide/vue'
 import type { WorkspaceMemory } from './native'
 
-defineProps<{ memory: WorkspaceMemory }>()
+const props = defineProps<{ memory: WorkspaceMemory }>()
+const groups = [
+  { id: 'all', label: '全部' },
+  { id: 'evidence', label: '依据与经验' },
+  { id: 'notes', label: '对话笔记' },
+] as const
+type Group = typeof groups[number]['id']
+const group = ref<Group>('all')
+const body = ref<HTMLElement>()
+const counts = computed(() => {
+  const { facts, checks, toolLessons, notes } = props.memory
+  const evidence = (facts?.length ?? 0) + (checks?.length ?? 0) + (toolLessons?.length ?? 0)
+  return { all: evidence + (notes?.length ?? 0), evidence, notes: notes?.length ?? 0 }
+})
 
 const factLabels: Record<string, string> = {
   package_manager: '包管理器', build_command: '构建命令', test_command: '测试命令',
@@ -13,6 +27,16 @@ const checkLabels: Record<string, string> = {
 const noteLabels: Record<string, string> = {
   language: '语言', framework: '框架', architecture: '架构', file: '文件', decision: '决定',
   preference: '偏好', build_cmd: '历史构建命令', test_cmd: '历史测试命令',
+}
+
+function selectGroup(id: Group) {
+  group.value = id
+  if (body.value) body.value.scrollTop = 0
+}
+
+function noteTitle(note: NonNullable<WorkspaceMemory['notes']>[number]) {
+  if (note.kind === 'file' && note.label) return note.label.split(/[\\/]/).filter(Boolean).at(-1) || note.label
+  return note.label || noteLabels[note.kind] || note.kind
 }
 
 function describeLesson(lesson: NonNullable<WorkspaceMemory['toolLessons']>[number]) {
@@ -27,31 +51,59 @@ function describeLesson(lesson: NonNullable<WorkspaceMemory['toolLessons']>[numb
 </script>
 
 <template>
-  <ul class="memory-evidence">
-    <li v-for="fact in memory.facts" :key="fact.key">
-      <FileJson aria-hidden="true" />
-      <div>
-        <span>{{ factLabels[fact.key] }}</span> <code>{{ fact.value }}</code>
-        <small :title="'版本 ' + fact.version">{{ fact.source }}</small>
-      </div>
-    </li>
-    <li v-for="check in memory.checks" :key="check.id">
-      <CircleCheck class="success" aria-hidden="true" />
-      <div>
-        <span>{{ checkLabels[check.id] }}</span>
-        <small :title="new Date(check.finishedAt).toLocaleString()">Git 快照 · {{ check.tree.slice(0, 12) }}</small>
-      </div>
-    </li>
-    <li v-for="lesson in memory.toolLessons" :key="[lesson.tool, lesson.kind, lesson.field, lesson.type].join(':')">
-      <CircleCheck class="success" aria-hidden="true" />
-      <div><span>已验证的工具纠错</span> <code>{{ lesson.tool }}</code><small>{{ describeLesson(lesson) }}</small></div>
-    </li>
-    <li v-if="memory.notes?.length" class="memory-note-heading"><NotebookPen aria-hidden="true" /> Agent 笔记 · 待核对</li>
-    <li v-for="note in memory.notes" :key="JSON.stringify(note)" class="memory-note">
-      <div>
-        <span>{{ noteLabels[note.kind] || note.kind }}</span><code v-if="note.label">{{ note.label }}</code>
-        <small>{{ note.value }}</small>
-      </div>
-    </li>
-  </ul>
+  <div class="memory-panel">
+    <div v-if="counts.evidence && counts.notes" class="memory-filters" role="group" aria-label="筛选记忆">
+      <button v-for="item in groups" :key="item.id" type="button" :aria-pressed="group === item.id" @click="selectGroup(item.id)">
+        {{ item.label }} <span>{{ counts[item.id] }}</span>
+      </button>
+    </div>
+    <div ref="body" class="memory-body">
+      <section v-if="counts.evidence && (group !== 'notes' || !counts.notes)" class="memory-section" aria-label="依据与经验">
+        <h3>依据与经验</h3>
+        <ul class="memory-evidence">
+          <li v-for="fact in memory.facts" :key="fact.key">
+            <FileJson aria-hidden="true" />
+            <div>
+              <strong>{{ factLabels[fact.key] || fact.key }}</strong> <code>{{ fact.value }}</code>
+              <small :title="'版本 ' + fact.version">{{ fact.source }}</small>
+            </div>
+          </li>
+          <li v-for="check in memory.checks" :key="check.id">
+            <CircleCheck class="success" aria-hidden="true" />
+            <div>
+              <strong>{{ checkLabels[check.id] || check.id }}</strong>
+              <small :title="new Date(check.finishedAt).toLocaleString()">Git 快照 · {{ check.tree.slice(0, 12) }}</small>
+            </div>
+          </li>
+          <li v-for="lesson in memory.toolLessons" :key="[lesson.tool, lesson.kind, lesson.field, lesson.type].join(':')">
+            <CircleCheck class="success" aria-hidden="true" />
+            <div><strong>已验证的工具纠错</strong> <code>{{ lesson.tool }}</code><small>{{ describeLesson(lesson) }}</small></div>
+          </li>
+        </ul>
+      </section>
+      <section v-if="counts.notes && (group !== 'evidence' || !counts.evidence)" class="memory-section" aria-label="对话笔记，待核对">
+        <h3>对话笔记 <span>待核对</span></h3>
+        <ul class="memory-notes">
+          <li v-for="note in memory.notes" :key="JSON.stringify(note)">
+            <details class="memory-note">
+              <summary :title="note.label || undefined">
+                <FileText v-if="note.kind === 'file'" aria-hidden="true" />
+                <Terminal v-else-if="note.kind === 'build_cmd' || note.kind === 'test_cmd'" aria-hidden="true" />
+                <NotebookPen v-else aria-hidden="true" />
+                <span class="memory-note-summary">
+                  <strong :class="{ 'memory-file-name': note.kind === 'file' }">{{ noteTitle(note) }}</strong>
+                  <span class="memory-note-preview">{{ note.value }}</span>
+                </span>
+                <ChevronDown class="memory-note-chevron" aria-hidden="true" />
+              </summary>
+              <div class="memory-note-detail">
+                <code v-if="note.kind === 'file' && note.label">{{ note.label }}</code>
+                <p>{{ note.value }}</p>
+              </div>
+            </details>
+          </li>
+        </ul>
+      </section>
+    </div>
+  </div>
 </template>

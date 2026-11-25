@@ -5,6 +5,7 @@ import {
   Check, CornerUpLeft, FileCode2, Files, FolderOpen, GitBranch, Globe, History, Info, ListOrdered, Monitor, PanelLeftClose, PanelLeftOpen, Paperclip, PencilLine, Play,
   Plus, Settings2, Shield, ShieldAlert, Square, Terminal, Trash2, X,
 } from '@lucide/vue'
+import BrowserPanel from './BrowserPanel.vue'
 import ChatListItem from './ChatListItem.vue'
 import ChatMessages from './ChatMessages.vue'
 import DesktopToolsDialog from './DesktopToolsDialog.vue'
@@ -18,7 +19,7 @@ import WindowControls from './WindowControls.vue'
 import WorkspaceMemoryList from './WorkspaceMemoryList.vue'
 import { applyAppearance, normalizeAppearance, type Appearance } from './appearance'
 import { afterDialogExit } from './motion'
-import { copyText, native, subscribe, type Approval, type Attachment, type Chat, type Message, type Repository, type State, type TurnEvent, type WorkspaceMemory } from './native'
+import { browserNative, copyText, native, subscribe, type Approval, type Attachment, type Chat, type Message, type Repository, type State, type TurnEvent, type WorkspaceMemory } from './native'
 
 const appState = ref<State>({
   repository: '', name: '', chats: [], running: '', checking: '', recent: [], archivedProjects: [], providers: [], models: [], modelChannels: [], fullAccess: false,
@@ -53,6 +54,9 @@ const phase = ref('')
 const toast = ref<{ text: string; kind: 'info' | 'success' | 'error' }>()
 const streaming = ref('')
 const approval = ref<Approval>()
+const browserAvailable = ref(false)
+const browserOpen = ref(false)
+const browserToggle = ref<HTMLButtonElement>()
 const reviewOpen = ref(false)
 const reviewExpanded = ref(false)
 const reviewWidth = ref<number>()
@@ -150,6 +154,7 @@ const activeThread = computed(() => appState.value.chats.find((item) => item.id 
 const sidebarCompact = computed(() => sidebarPreference.value ? sidebarPreference.value === 'compact' : viewportWidth.value < 730)
 const reviewOverlay = computed(() => reviewOpen.value && !reviewExpanded.value && viewportWidth.value <= 980)
 const reviewSplit = computed(() => reviewOpen.value && !reviewExpanded.value && !reviewOverlay.value)
+const browserOverlay = computed(() => browserOpen.value && viewportWidth.value <= 980)
 const sessionStatus = computed(() => {
   if (chat.value && appState.value.checking === chat.value.id && !currentRunning.value) {
     return { label: appState.value.backgroundChecking ? '后台验证中' : '验证中', tone: 'running' }
@@ -1055,11 +1060,26 @@ function closeOverlay(event: KeyboardEvent) {
   else if (memoryMenu.value?.open) closeWorkspaceMemory(true)
   else if (projects.value?.open) projects.value.open = false
   else if (reviewExpanded.value) reviewExpanded.value = false
+  else if (browserOpen.value) closeBrowser()
   else closeReview(true)
+}
+
+function toggleBrowser() {
+  if (browserOpen.value) closeBrowser()
+  else {
+    closeReview()
+    browserOpen.value = true
+  }
+}
+
+function closeBrowser(restoreFocus = true) {
+  browserOpen.value = false
+  if (restoreFocus) browserToggle.value?.focus({ preventScroll: true })
 }
 
 function openReview(event?: MouseEvent) {
   if (!chat.value?.branch || running.value) return
+  closeBrowser(false)
   const trigger = event?.currentTarget
   reviewAnchor = trigger instanceof HTMLElement ? trigger : undefined
   reviewOpen.value = true
@@ -1206,6 +1226,7 @@ onMounted(async () => {
   const savedWidth = Number(readPreference('review-width'))
   if (Number.isFinite(savedWidth) && savedWidth > 0) reviewWidth.value = savedWidth
   window.addEventListener('resize', updateViewport)
+  void browserNative<boolean>('Available').then((available) => { browserAvailable.value = available }).catch(report)
   try {
     stopEvents = await subscribe(onTurn)
     await refresh()
@@ -1311,11 +1332,13 @@ onUnmounted(() => {
             <FolderOpen /><span>本地文件夹</span>
           </button>
         </div>
+        <button v-if="browserAvailable" ref="browserToggle" class="action outline browser-toggle" type="button" aria-label="内置浏览器"
+          title="内置浏览器" :aria-expanded="browserOpen" aria-controls="browser-drawer" @click="toggleBrowser"><Globe /></button>
         <WindowControls ref="windowControls" @error="report" />
       </header>
-      <div class="body" :class="{ 'with-review': reviewOpen, 'review-expanded': reviewExpanded, 'review-resizing': reviewResizing }"
+      <div class="body" :class="{ 'with-review': reviewOpen, 'review-expanded': reviewExpanded, 'review-resizing': reviewResizing, 'with-browser': browserOpen }"
         :style="{ '--preferred-review-width': reviewWidth === undefined ? undefined : reviewWidth + 'px' }">
-        <div class="chat" :inert="reviewOverlay || reviewExpanded">
+        <div class="chat" :inert="reviewOverlay || reviewExpanded || browserOverlay">
           <div ref="scroll" class="scroll" tabindex="0" aria-label="对话内容" @scroll.passive="markScroll"
             @wheel.passive="scrollWheel" @keydown="scrollKey" @touchmove.passive="pauseFollowing">
             <div ref="conversation" class="conversation">
@@ -1475,7 +1498,8 @@ onUnmounted(() => {
         </div>
 
         <Transition name="veil">
-          <button v-if="reviewOverlay" class="drawer-scrim" type="button" aria-label="返回对话" @click="closeReview(true)"></button>
+          <button v-if="reviewOverlay || browserOverlay" class="drawer-scrim" type="button" aria-label="返回对话"
+            @click="browserOverlay ? closeBrowser() : closeReview(true)"></button>
         </Transition>
         <Transition name="drawer">
           <ReviewPanel v-if="chat?.branch" v-show="reviewOpen" :key="chat.id" :open="reviewOpen" :revision="reviewRevision"
@@ -1484,6 +1508,7 @@ onUnmounted(() => {
             @close="closeReview(true)" @expand="reviewExpanded = !reviewExpanded" @merged="refresh().catch(report)" />
         </Transition>
         <ReviewDivider v-if="reviewSplit" v-model="reviewWidth" @resizing="reviewResizing = $event" @save="saveReviewWidth" />
+        <BrowserPanel v-if="browserAvailable" :open="browserOpen" @close="closeBrowser()" />
       </div>
     </main>
     <SettingsDialog ref="settings" :state="appState" :rules="projectRules" :appearance="appearance"

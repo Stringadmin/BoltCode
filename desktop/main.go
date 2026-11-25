@@ -65,8 +65,10 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	var browserHost *automation.Client
 	if automation.Available() {
 		workbench.ConfigureDesktop(service, automation.New(hostAssets))
+		browserHost = automation.New(hostAssets)
 	}
 	workbench.ConfigureAttachmentPicker(service, func() ([]string, error) {
 		paths, err := app.Dialog.OpenFile().SetTitle("添加附件").CanChooseFiles(true).
@@ -78,6 +80,12 @@ func main() {
 		return paths, err
 	})
 	app.RegisterService(application.NewService(service))
+	app.RegisterService(application.NewService(automation.NewBrowserDock(browserHost, func() uintptr {
+		if window == nil {
+			return 0
+		}
+		return uintptr(window.NativeWindow())
+	})))
 	app.OnShutdown(func() { workbench.Close(service) })
 	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: "BoltCode",

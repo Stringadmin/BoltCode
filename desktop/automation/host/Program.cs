@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
@@ -10,10 +11,14 @@ namespace BoltCode.Automation
 {
     internal static class Program
     {
+        [DllImport("user32.dll")]
+        private static extern bool SetProcessDpiAwarenessContext(IntPtr context);
+
         [STAThread]
         public static void Main(string[] args)
         {
             if (args.Length != 2 || !int.TryParse(args[1], out int ownerPID)) return;
+            try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             using (var context = new ApplicationContext())
@@ -67,12 +72,14 @@ namespace BoltCode.Automation
     {
         private readonly string profile;
         private readonly DesktopSurface desktop;
+        private readonly DockedBrowser dock;
         private BrowserForm browser;
 
         public Host(string profile, int ownerPID)
         {
             this.profile = profile;
             desktop = new DesktopSurface(ownerPID);
+            dock = new DockedBrowser(profile, ownerPID);
         }
 
         public static string Get(Dictionary<string, string> input, string key) => input.TryGetValue(key, out string value) ? value ?? "" : "";
@@ -80,6 +87,7 @@ namespace BoltCode.Automation
         public async Task<object> Call(Dictionary<string, string> input)
         {
             string op = Get(input, "op");
+            if (op.StartsWith("dock_", StringComparison.Ordinal)) return await dock.Call(op, input);
             switch (op)
             {
                 case "desktop_windows":
@@ -105,7 +113,11 @@ namespace BoltCode.Automation
             }
         }
 
-        public void Close() { if (browser != null && !browser.IsDisposed) browser.Dispose(); }
+        public void Close()
+        {
+            dock.Dispose();
+            if (browser != null && !browser.IsDisposed) browser.Dispose();
+        }
     }
 
     internal sealed class SurfaceElement

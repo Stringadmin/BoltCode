@@ -233,6 +233,11 @@ export async function native<T>(method: string, ...args: unknown[]): Promise<T> 
   return Call.ByName('github.com/Stringadmin/BoltCode/desktop/workbench.Service.' + method, ...args) as Promise<T>
 }
 
+export async function browserNative<T>(method: string, ...args: unknown[]): Promise<T> {
+  const { Call } = await desktopRuntime()
+  return Call.ByName('github.com/Stringadmin/BoltCode/desktop/automation.BrowserDock.' + method, ...args) as Promise<T>
+}
+
 export async function subscribe(listener: (event: TurnEvent) => void) {
   const { Events } = await desktopRuntime()
   return Events.On('boltcode:turn', ({ data }) => listener(data))

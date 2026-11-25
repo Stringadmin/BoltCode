@@ -8,6 +8,7 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
+using static BoltCode.Automation.BrowserPage;
 
 namespace BoltCode.Automation
 {
@@ -68,13 +69,6 @@ namespace BoltCode.Automation
             catch (Exception error) { status.Text = error.Message; }
         }
 
-        private static bool CanBrowse(string address, bool blank = false)
-        {
-            if (blank && address == "about:blank") return true;
-            return Uri.TryCreate(address, UriKind.Absolute, out Uri uri) && uri.Host.Length > 0 && uri.UserInfo.Length == 0 &&
-                (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
-        }
-
         public Task Ready() => initialization ?? (initialization = Initialize());
 
         private async Task Initialize()
@@ -82,21 +76,15 @@ namespace BoltCode.Automation
             var environment = await CoreWebView2Environment.CreateAsync(null, profile);
             await view.EnsureCoreWebView2Async(environment);
             var core = view.CoreWebView2;
-            core.Settings.AreHostObjectsAllowed = false;
-            core.Settings.IsWebMessageEnabled = false;
-            core.Settings.AreDefaultScriptDialogsEnabled = false;
-            core.Settings.IsPasswordAutosaveEnabled = false;
-            core.Settings.IsGeneralAutofillEnabled = false;
-            core.Settings.AreDevToolsEnabled = false;
+            Configure(core, () => status.Text = "此浏览会话未开启下载");
             core.NavigationStarting += (sender, args) =>
             {
-                if (!CanBrowse(args.Uri, true)) { args.Cancel = true; return; }
+                if (args.Cancel) return;
                 loading = true;
                 navigationID = args.NavigationId;
                 InvalidateSnapshot();
                 status.Text = "正在加载网页…";
             };
-            core.FrameNavigationStarting += (sender, args) => { if (!CanBrowse(args.Uri, true)) args.Cancel = true; };
             core.SourceChanged += (sender, args) => { InvalidateSnapshot(); address.Text = core.Source; };
             core.NavigationCompleted += (sender, args) =>
             {
@@ -105,14 +93,6 @@ namespace BoltCode.Automation
                 status.Text = args.IsSuccess ? "独立浏览会话" : "网页加载失败 · " + args.WebErrorStatus;
                 navigation?.TrySetResult(args.IsSuccess);
             };
-            core.NewWindowRequested += (sender, args) =>
-            {
-                args.Handled = true;
-                if (args.IsUserInitiated && CanBrowse(args.Uri)) core.Navigate(args.Uri);
-            };
-            core.PermissionRequested += (sender, args) => args.State = CoreWebView2PermissionState.Deny;
-            core.LaunchingExternalUriScheme += (sender, args) => args.Cancel = true;
-            core.DownloadStarting += (sender, args) => { args.Handled = true; args.Cancel = true; status.Text = "此浏览会话未开启下载"; };
         }
 
         public async Task<object> Navigate(string url)

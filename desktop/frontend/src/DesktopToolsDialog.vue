@@ -61,11 +61,11 @@ defineExpose({ show })
         <h2 id="desktop-tools-title"><Monitor /> 浏览器与桌面</h2>
         <button class="quiet-icon" type="button" aria-label="关闭桌面工具设置" :disabled="busy" @click="dialog?.close()"><X /></button>
       </header>
-      <button class="action outline" type="button" :disabled="busy || !access?.available" @click="openBrowser"><Globe /> 打开内置浏览器</button>
+      <button class="action outline" type="button" :disabled="busy || !access?.available" @click="openBrowser"><Globe /> 打开 Agent 浏览器</button>
       <p v-if="access && !access.available" class="muted">桌面工具需要 Windows 和 .NET Framework 4.8。</p>
       <p v-else-if="!chat" class="muted">选择项目并建立对话后，可以授权 Agent 读取和操作。</p>
       <fieldset v-else class="desktop-tool-options" :disabled="busy || !access?.available">
-        <label class="desktop-tool-check"><input v-model="browser" type="checkbox"> 允许本对话读取内置浏览器</label>
+        <label class="desktop-tool-check"><input v-model="browser" type="checkbox"> 允许本对话读取 Agent 浏览器</label>
         <label>允许本对话访问的窗口
           <span class="desktop-window-picker">
             <select v-model="target">

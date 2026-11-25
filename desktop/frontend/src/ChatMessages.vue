@@ -44,7 +44,7 @@ const turns = computed(() => {
 </script>
 
 <template>
-  <TransitionGroup name="message" tag="div" class="message-stack">
+  <div class="message-stack">
     <div v-for="turn in turns" :key="turn.key" class="message transcript-turn">
       <div v-if="turn.user && turn.showUserDetails" class="user-turn">
         <div v-if="!turn.user.continuation" class="user-message">
@@ -100,5 +100,5 @@ const turns = computed(() => {
       <header class="response-heading"><img class="agent-mark" src="/icon.png" alt=""><strong>BoltCode</strong></header>
       <p class="agent-response">{{ streaming }}</p>
     </div>
-  </TransitionGroup>
+  </div>
 </template>

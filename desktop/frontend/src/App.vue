@@ -18,7 +18,7 @@ import WindowControls from './WindowControls.vue'
 import WorkspaceMemoryList from './WorkspaceMemoryList.vue'
 import { applyAppearance, normalizeAppearance, type Appearance } from './appearance'
 import { afterDialogExit } from './motion'
-import { copyText, native, subscribe, type Approval, type Attachment, type Chat, type Repository, type State, type TurnEvent, type WorkspaceMemory } from './native'
+import { copyText, native, subscribe, type Approval, type Attachment, type Chat, type Message, type Repository, type State, type TurnEvent, type WorkspaceMemory } from './native'
 
 const appState = ref<State>({
   repository: '', name: '', chats: [], running: '', checking: '', recent: [], archivedProjects: [], providers: [], models: [], modelChannels: [], fullAccess: false,
@@ -62,6 +62,7 @@ const stopped = ref(false)
 const viewportWidth = ref(window.innerWidth)
 const sidebarPreference = ref('')
 const scroll = ref<HTMLElement>()
+const conversation = ref<HTMLElement>()
 const editor = ref<HTMLTextAreaElement>()
 const fileMentions = ref<InstanceType<typeof FileMentions>>()
 const modelPicker = ref<InstanceType<typeof ModelPicker>>()
@@ -100,6 +101,12 @@ let stopEvents: (() => void) | undefined
 let fetchVersion = 0
 let incoming = ''
 let frame = 0
+let recordTimer: ReturnType<typeof setTimeout> | undefined
+let scrollTimer: ReturnType<typeof setTimeout> | undefined
+let scrollObserver: ResizeObserver | undefined
+let lastScrollTop = 0
+let lastScrollMax = 0
+const pendingRecords = new Map<Chat, Message[]>()
 let renameID = ''
 let reviewAnchor: HTMLElement | undefined
 let editorObserver: ResizeObserver | undefined
@@ -358,6 +365,7 @@ async function undoRestored() {
 }
 
 async function refresh() {
+  flushTurnRecords()
   const version = ++fetchVersion
   const next = await native<State>('State')
   if (version !== fetchVersion) return
@@ -748,6 +756,27 @@ function resetStream() {
   streaming.value = ''
 }
 
+function queueTurnRecord(entry: Chat, record: Message) {
+  let records = pendingRecords.get(entry)
+  if (!records) {
+    records = []
+    pendingRecords.set(entry, records)
+  }
+  records.push(record)
+  if (!recordTimer) recordTimer = setTimeout(flushTurnRecords, 24)
+}
+
+function flushTurnRecords() {
+  clearTimeout(recordTimer)
+  recordTimer = undefined
+  for (const [entry, records] of pendingRecords) {
+    // A refresh installs the native transcript. Events queued for the previous
+    // object must never append a second copy to the refreshed conversation.
+    if (appState.value.chats.includes(entry)) (entry.messages ??= []).push(...records)
+  }
+  pendingRecords.clear()
+}
+
 function onTurn(event: TurnEvent) {
   const entry = appState.value.chats.find((item) => item.id === event.chatId)
   if (!entry) return
@@ -776,6 +805,7 @@ function onTurn(event: TurnEvent) {
       }
       break
     case 'finished':
+      flushTurnRecords()
       if (localRun.value) appState.value.running = ''
       phase.value = ''
       const completed = entry.messages?.findLast(item => item.role === 'user')
@@ -795,13 +825,13 @@ function onTurn(event: TurnEvent) {
       break
     case 'text':
       resetStream()
-      ;(entry.messages ??= []).push({ role: 'assistant', text: event.text || '', progress: event.progress })
+      queueTurnRecord(entry, { role: 'assistant', text: event.text || '', progress: event.progress })
       break
     case 'tool_started':
       phase.value = event.detail || 'Agent 执行中'
       break
     case 'tool_finished':
-      ;(entry.messages ??= []).push({ role: 'tool', text: event.text || '', detail: event.detail, failed: event.failed, output: event.output })
+      queueTurnRecord(entry, { role: 'tool', text: event.text || '', detail: event.detail, failed: event.failed, output: event.output })
       break
     case 'confirm':
       approval.value = event.prompt
@@ -1070,12 +1100,58 @@ async function saveRename() {
 
 function markScroll() {
   const region = scroll.value
-  if (region) followLatest.value = region.scrollHeight - region.scrollTop - region.clientHeight < 96
+  if (!region) return
+  const top = region.scrollTop
+  const max = region.scrollHeight - region.clientHeight
+  // Expanding output or measuring offscreen rows can move the scroll anchor.
+  if (max === lastScrollMax) {
+    const atEnd = max - top <= 2
+    if (top < lastScrollTop - 1 && !atEnd) pauseFollowing()
+    if (top > lastScrollTop + 1 && atEnd) followLatest.value = true
+  }
+  lastScrollTop = top
+  lastScrollMax = max
+}
+
+function pauseFollowing() {
+  followLatest.value = false
+  clearTimeout(scrollTimer)
+  scrollTimer = undefined
+}
+
+function scrollWheel(event: WheelEvent) {
+  if (event.ctrlKey) return
+  if (event.deltaY < 0) pauseFollowing()
+  else if (event.deltaY > 0 && scroll.value) {
+    const region = scroll.value
+    if (event.target instanceof Element && event.target.closest('.tool-output pre, .code-block pre')) return
+    if (region.scrollHeight - region.scrollTop - region.clientHeight <= 2) followLatest.value = true
+  }
+}
+
+function scrollKey(event: KeyboardEvent) {
+  if (event.key === 'PageUp' || event.key === 'Home' || event.key === 'ArrowUp') pauseFollowing()
+}
+
+function stickToLatest() {
+  const region = scroll.value
+  if (!region) return
+  region.scrollTop = region.scrollHeight
+  lastScrollTop = region.scrollTop
+  lastScrollMax = region.scrollHeight - region.clientHeight
+}
+
+function scheduleLatestScroll() {
+  if (!followLatest.value || scrollTimer) return
+  scrollTimer = setTimeout(() => {
+    scrollTimer = undefined
+    if (followLatest.value) stickToLatest()
+  }, 16)
 }
 
 function jumpLatest() {
-  if (scroll.value) scroll.value.scrollTop = scroll.value.scrollHeight
   followLatest.value = true
+  stickToLatest()
 }
 
 function resume() {
@@ -1120,11 +1196,12 @@ watch(editor, (element) => {
   resizeEditor()
 }, { flush: 'post' })
 
-watch([() => chat.value?.messages?.length, () => waitingMessages.value.length, currentRunning, phase, streaming, approval], () => {
-  if (followLatest.value) jumpLatest()
-}, { flush: 'post' })
+watch([() => chat.value?.messages?.length, () => waitingMessages.value.length, currentRunning, phase, streaming, approval], scheduleLatestScroll, { flush: 'post' })
 
 onMounted(async () => {
+  scrollObserver = new ResizeObserver(scheduleLatestScroll)
+  if (scroll.value) scrollObserver.observe(scroll.value)
+  if (conversation.value) scrollObserver.observe(conversation.value)
   sidebarPreference.value = readPreference('sidebar')
   const savedWidth = Number(readPreference('review-width'))
   if (Number.isFinite(savedWidth) && savedWidth > 0) reviewWidth.value = savedWidth
@@ -1140,6 +1217,10 @@ onMounted(async () => {
 })
 onUnmounted(() => {
   stopEvents?.()
+  clearTimeout(recordTimer)
+  clearTimeout(scrollTimer)
+  pendingRecords.clear()
+  scrollObserver?.disconnect()
   resetStream()
   editorObserver?.disconnect()
   window.removeEventListener('resize', updateViewport)
@@ -1235,8 +1316,9 @@ onUnmounted(() => {
       <div class="body" :class="{ 'with-review': reviewOpen, 'review-expanded': reviewExpanded, 'review-resizing': reviewResizing }"
         :style="{ '--preferred-review-width': reviewWidth === undefined ? undefined : reviewWidth + 'px' }">
         <div class="chat" :inert="reviewOverlay || reviewExpanded">
-          <div ref="scroll" class="scroll" @scroll.passive="markScroll">
-            <div class="conversation">
+          <div ref="scroll" class="scroll" tabindex="0" aria-label="对话内容" @scroll.passive="markScroll"
+            @wheel.passive="scrollWheel" @keydown="scrollKey" @touchmove.passive="pauseFollowing">
+            <div ref="conversation" class="conversation">
               <div v-if="initializing" class="empty">
                 <div class="empty-mark"><img src="/icon.png" alt=""></div><h2>正在打开 BoltCode…</h2>
               </div>

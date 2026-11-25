@@ -7,6 +7,7 @@ import type { Message } from './native'
 
 const props = defineProps<{ steps: Message[]; running: boolean; durationMs?: number }>()
 const rendered = ref(props.running)
+const expandedOutputs = ref(new Set<number>())
 watch(() => props.running, (running) => { if (running) rendered.value = true })
 
 const failed = computed(() => props.steps.some(step => step.role === 'tool' && step.failed))
@@ -29,7 +30,13 @@ const activityNames: Record<string, string> = {
 }
 
 function showSteps(event: Event) {
-  if ((event.currentTarget as HTMLDetailsElement).open) rendered.value = true
+  rendered.value = (event.currentTarget as HTMLDetailsElement).open
+  if (!rendered.value) expandedOutputs.value.clear()
+}
+
+function showOutput(event: Event, index: number) {
+  if ((event.currentTarget as HTMLDetailsElement).open) expandedOutputs.value.add(index)
+  else expandedOutputs.value.delete(index)
 }
 </script>
 
@@ -42,16 +49,16 @@ function showSteps(event: Event) {
       <ChevronDown class="activity-chevron" aria-hidden="true" />
     </summary>
     <ol v-if="rendered" class="process-steps">
-      <li v-for="(step, index) in steps" :key="index">
+      <li v-for="(step, index) in steps" :key="index" v-memo="[step, expandedOutputs.has(index)]">
         <div v-if="step.role === 'assistant'" class="process-note"><MarkdownMessage :text="step.text" /></div>
         <div v-else class="process-tool">
           <CircleX v-if="step.failed" class="failure" aria-label="失败" />
           <CircleCheck v-else class="success" aria-label="成功" />
           <span>{{ activityNames[step.text] || step.text }}</span>
           <code v-if="step.detail">{{ step.detail }}</code>
-          <details v-if="step.output" class="tool-output">
+          <details v-if="step.output" class="tool-output" @toggle="showOutput($event, index)">
             <summary>输出<ChevronDown /></summary>
-            <div class="tool-output-body">
+            <div v-if="expandedOutputs.has(index)" class="tool-output-body">
               <CopyButton :text="step.output" label="复制命令输出" />
               <pre>{{ step.output }}</pre>
             </div>

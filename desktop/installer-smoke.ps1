@@ -13,7 +13,9 @@ $oldFiles = Join-Path $fixture 'Previous'
 $registry = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BoltCode.Test.$fixtureCode"
 New-Item -ItemType Directory -Path $oldFiles | Out-Null
 Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32/cmd.exe') -Destination (Join-Path $oldFiles 'BoltCode.exe')
-Copy-Item -LiteralPath (Join-Path $portablePath 'LICENSE.txt'), (Join-Path $portablePath 'noto-sans-sc-OFL.txt') -Destination $oldFiles
+foreach ($name in @('LICENSE.txt', 'noto-sans-sc-OFL.txt', 'webview2-sdk-LICENSE.txt', 'webview2-sdk-NOTICE.txt')) {
+    Copy-Item -LiteralPath (Join-Path $portablePath $name) -Destination $oldFiles
+}
 
 function New-FixtureSetup([string]$Version, [string]$Files) {
     $setup = Join-Path $fixture "setup-$Version.exe"

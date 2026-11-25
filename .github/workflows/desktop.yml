@@ -28,6 +28,9 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: desktop/frontend/package-lock.json
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
       - name: Test agent and desktop service
         run: |
           $PSNativeCommandUseErrorActionPreference = $true

@@ -52,6 +52,8 @@ func (p Profile) ToConfig() Config {
 
 // Agent is the built-in AI coding engine.
 type Agent struct {
+	DesktopTools    []DesktopTool
+	TurnMedia       []MediaPart
 	ObserveFileEdit func(paths []string) func()
 	// ProjectGuidance is repository text supplied by the desktop for this turn.
 	ProjectGuidance string
@@ -228,6 +230,7 @@ type Message struct {
 	Role      string           `json:"role"`
 	Content   interface{}      `json:"content"`
 	Reasoning *reasoningReplay `json:"reasoning,omitempty"`
+	Media     []MediaPart      `json:"-"`
 }
 
 // ToolCall represents a tool the AI wants to use.

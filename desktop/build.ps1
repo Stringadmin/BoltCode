@@ -12,6 +12,7 @@ $outputPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromP
 
 Push-Location -LiteralPath $PSScriptRoot
 try {
+    dotnet build 'automation/host/BoltCode.Automation.csproj' --nologo -c Release -o 'automation/host/dist'
     $env:VITE_BOLTCODE_VERSION = $Version
     Push-Location -LiteralPath 'frontend'
     try {

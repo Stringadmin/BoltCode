@@ -2,11 +2,12 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch, watchEffect } from 'vue'
 import {
   Archive, ArchiveRestore, ArrowDown, ArrowUp, ArrowUpRight, AtSign, BrainCircuit, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Columns2,
-  Check, CornerUpLeft, FileCode2, Files, FolderOpen, GitBranch, History, Info, ListOrdered, PanelLeftClose, PanelLeftOpen, PencilLine, Play,
+  Check, CornerUpLeft, FileCode2, Files, FolderOpen, GitBranch, Globe, History, Info, ListOrdered, Monitor, PanelLeftClose, PanelLeftOpen, Paperclip, PencilLine, Play,
   Plus, Settings2, Shield, ShieldAlert, Square, Terminal, Trash2, X,
 } from '@lucide/vue'
 import ChatListItem from './ChatListItem.vue'
 import ChatMessages from './ChatMessages.vue'
+import DesktopToolsDialog from './DesktopToolsDialog.vue'
 import FileMentions from './FileMentions.vue'
 import ModelPicker from './ModelPicker.vue'
 import ReviewPanel from './ReviewPanel.vue'
@@ -17,7 +18,7 @@ import WindowControls from './WindowControls.vue'
 import WorkspaceMemoryList from './WorkspaceMemoryList.vue'
 import { applyAppearance, normalizeAppearance, type Appearance } from './appearance'
 import { afterDialogExit } from './motion'
-import { copyText, native, subscribe, type Approval, type Chat, type Repository, type State, type TurnEvent, type WorkspaceMemory } from './native'
+import { copyText, native, subscribe, type Approval, type Attachment, type Chat, type Repository, type State, type TurnEvent, type WorkspaceMemory } from './native'
 
 const appState = ref<State>({
   repository: '', name: '', chats: [], running: '', checking: '', recent: [], archivedProjects: [], providers: [], models: [], modelChannels: [], fullAccess: false,
@@ -28,12 +29,15 @@ const appState = ref<State>({
 const selected = ref('')
 const prompt = ref('')
 const references = ref<string[]>([])
+const attachments = ref<Attachment[]>([])
+const picking = ref(false)
 const mode = ref('build')
 interface QueuedMessage {
   id: string
   text: string
   mode: string
   references: string[]
+  attachments?: Attachment[]
 }
 type TurnRequest = QueuedMessage | { continuation: true; mode: string }
 const messageQueues = ref<Record<string, QueuedMessage[]>>({})
@@ -63,6 +67,7 @@ const fileMentions = ref<InstanceType<typeof FileMentions>>()
 const modelPicker = ref<InstanceType<typeof ModelPicker>>()
 const undoDialog = ref<InstanceType<typeof UndoDialog>>()
 const settings = ref<InstanceType<typeof SettingsDialog>>()
+const desktopTools = ref<InstanceType<typeof DesktopToolsDialog>>()
 const appearance = ref(loadAppearance())
 applyAppearance(appearance.value)
 const windowControls = ref<InstanceType<typeof WindowControls>>()
@@ -256,6 +261,45 @@ function rememberReferences(key = draftKey()) {
   writePreference('refs:' + key, references.value.length ? JSON.stringify(references.value) : '')
 }
 
+function readAttachments(key: string): Attachment[] {
+  try {
+    const value: unknown = JSON.parse(readPreference('attachments:' + key))
+    return Array.isArray(value) ? value.filter(item => item && typeof item.id === 'string' && typeof item.name === 'string' &&
+      typeof item.kind === 'string' && Number.isFinite(item.size)).slice(0, 4) : []
+  } catch { return [] }
+}
+
+function rememberAttachments(key = draftKey()) {
+  writePreference('attachments:' + key, attachments.value.length ? JSON.stringify(attachments.value) : '')
+}
+
+async function addAttachments() {
+  if (picking.value || attachments.value.length >= 4) return
+  const key = draftKey()
+  const existing = [...attachments.value]
+  picking.value = true
+  try {
+    const size = existing.reduce((sum, item) => sum + item.size, 0)
+    const picked = await native<Attachment[]>('PickAttachments', 4 - existing.length, 20 * 1024 * 1024 - size)
+    if (picked?.length) {
+      const next = [...existing, ...picked]
+      writePreference('attachments:' + key, JSON.stringify(next))
+      if (key === draftKey()) attachments.value = next
+    }
+  } catch (cause) { report(cause) }
+  finally { picking.value = false }
+}
+
+async function removeAttachment(id: string) {
+  const key = draftKey()
+  try {
+    await native('DiscardAttachment', id)
+    const next = readAttachments(key).filter(item => item.id !== id)
+    writePreference('attachments:' + key, next.length ? JSON.stringify(next) : '')
+    if (key === draftKey()) attachments.value = next
+  } catch (cause) { report(cause) }
+}
+
 function restoreReferences(key: string): string[] {
   try {
     const value: unknown = JSON.parse(readPreference('refs:' + key))
@@ -338,6 +382,7 @@ function selectChat(id: string) {
   writePreference('selected:' + appState.value.repository, id)
   prompt.value = readPreference(draftKey())
   references.value = restoreReferences(draftKey())
+  attachments.value = readAttachments(draftKey())
   fileMentions.value?.dismiss()
   modelPicker.value?.close()
   mode.value = chat.value?.runMode || 'build'
@@ -485,9 +530,11 @@ async function setAccess(enabled: boolean) {
 function clearMessageDraft(key: string) {
   writePreference(key, '')
   writePreference('refs:' + key, '')
+  writePreference('attachments:' + key, '')
   if (key !== draftKey()) return
   prompt.value = ''
   references.value = []
+  attachments.value = []
   fileMentions.value?.dismiss()
 }
 
@@ -515,7 +562,7 @@ function saveQueuedEdit() {
 
 function retractQueued(item: QueuedMessage) {
   if (item.id === dispatching.value) return
-  if (prompt.value.trim() || references.value.length) {
+  if (prompt.value.trim() || references.value.length || attachments.value.length) {
     showToast('输入框已有草稿。可先处理草稿，或直接编辑排队消息。')
     return
   }
@@ -528,9 +575,11 @@ function retractQueued(item: QueuedMessage) {
 function fillComposer(item: QueuedMessage) {
   prompt.value = item.text
   references.value = [...item.references]
+  attachments.value = [...(item.attachments || [])]
   mode.value = item.mode
   rememberDraft()
   rememberReferences()
+  rememberAttachments()
 }
 
 function resumeQueue() {
@@ -563,12 +612,13 @@ function settleQueue(id: string, runState?: Chat['runState'], failed = false) {
 }
 
 async function submit() {
-  const text = prompt.value.trim()
-  if (!text || composerBlocked.value || chat.value?.merged || chat.value?.archived) return
+  if ((!prompt.value.trim() && !attachments.value.length) || composerBlocked.value || picking.value || chat.value?.merged || chat.value?.archived) return
+  const text = prompt.value.trim() || '请查看这些附件。'
   const oldDraft = draftKey()
   const item = {
     id: crypto.randomUUID(), text, mode: mode.value,
     references: [...references.value],
+    attachments: [...attachments.value],
   }
   if (chat.value && currentRunning.value) {
     enqueue(chat.value, item, oldDraft)
@@ -582,8 +632,10 @@ async function submit() {
       if (!prompt.value) {
         prompt.value = text
         references.value = item.references
+        attachments.value = item.attachments
         rememberDraft()
         rememberReferences()
+        rememberAttachments()
         if (oldDraft !== draftKey()) clearMessageDraft(oldDraft)
       }
       preparing.value = false
@@ -619,12 +671,13 @@ async function sendTurn(entry: Chat, request: TurnRequest, restoreDraftOnRejecti
   }
   if (item && !entry.messages?.length && entry.title === '新对话') entry.title = [...item.text.split(/\s+/).join(' ')].slice(0, 30).join('')
   ;(entry.messages ??= []).push(item
-    ? { role: 'user', text: item.text, references: item.references, queueId: item.id }
+    ? { role: 'user', text: item.text, references: item.references, attachments: item.attachments, queueId: item.id }
     : { role: 'user', text: '', continuation: true })
   phase.value = !item || entry.folderWorkspace || entry.branch ? phases.Thinking : '正在初始化工作区'
   let failure: unknown
   try {
-    if (item) await native('SendQueuedMessage', entry.id, item.text, item.mode, item.references, item.id)
+    if (item) await native('SendQueuedAttachments', entry.id, item.text, item.mode, item.references, item.id,
+      (item.attachments || []).map(attachment => attachment.id))
     else await native('ResumeTask', entry.id, request.mode)
   } catch (cause) {
     failure = cause
@@ -635,7 +688,7 @@ async function sendTurn(entry: Chat, request: TurnRequest, restoreDraftOnRejecti
     settleQueue(entry.id, updated?.runState, !!failure)
     if (failure && updated?.messages?.at(-1)?.role !== 'error') report(failure)
     if (failure && item && restoreDraftOnRejection && !updated?.messages?.some(message => message.queueId === item.id)) {
-      if (selected.value === entry.id && !prompt.value.trim() && !references.value.length) {
+      if (selected.value === entry.id && !prompt.value.trim() && !references.value.length && !attachments.value.length) {
         fillComposer(item)
       } else {
         const key = queueKey(repository, entry.id)
@@ -784,6 +837,14 @@ async function answerApproval(allowed: boolean) {
   }
 }
 
+async function openDesktopTools() {
+  if (controlsBusy.value) return
+  try {
+    if (!chat.value && appState.value.repository) await createChat()
+    await desktopTools.value?.show(chat.value?.id || '')
+  } catch (cause) { report(cause) }
+}
+
 function closeReview(restoreFocus = false) {
   const focusedBeforeReview = reviewAnchor
   reviewOpen.value = false
@@ -902,7 +963,7 @@ function clearProjectDrafts(repository: string) {
   }
   try {
     const key = draftKey(repository, '')
-    const prefixes = ['boltcode:' + key, 'boltcode:refs:' + key, 'boltcode:' + queuePrefix]
+    const prefixes = ['boltcode:' + key, 'boltcode:refs:' + key, 'boltcode:attachments:' + key, 'boltcode:' + queuePrefix]
     for (const key of Object.keys(localStorage)) {
       if (prefixes.some((prefix) => key.startsWith(prefix))) localStorage.removeItem(key)
     }
@@ -928,6 +989,7 @@ async function removeRecords() {
       await native('DeleteChat', target.id)
       writePreference(key, '')
       writePreference('refs:' + key, '')
+      writePreference('attachments:' + key, '')
       saveQueue(queueKey(appState.value.repository, target.id), [])
     } else {
       const deleteRecords = deleteProjectRecords.value
@@ -1212,14 +1274,15 @@ onUnmounted(() => {
               <button v-if="!followLatest" class="action outline jump-latest" type="button" @click="jumpLatest"><ArrowDown /> 最新消息</button>
             </Transition>
             <div v-if="currentRunning && approval" class="approval">
-              <div><strong><Terminal /> 允许运行？</strong><code>{{ approval.command }}</code></div>
+              <div><strong><Globe v-if="approval.kind === 'browser'" /><Monitor v-else-if="approval.kind === 'desktop'" /><Terminal v-else />
+                {{ approval.kind === 'browser' ? '允许浏览器操作？' : approval.kind === 'desktop' ? '允许操作此窗口？' : '允许运行？' }}</strong><code>{{ approval.command }}</code></div>
               <div class="actions">
                 <button class="action outline" @click="answerApproval(false)">拒绝</button>
                 <button class="action primary" @click="answerApproval(true)">允许</button>
               </div>
             </div>
             <button v-else-if="approval && activeThread" class="action outline pending-approval" type="button" @click="selectChat(activeThread.id)">
-              <Terminal /> {{ activeThread.title }} · 等待命令确认 <ArrowUpRight />
+              <Terminal /> {{ activeThread.title }} · 等待操作确认 <ArrowUpRight />
             </button>
             <section v-if="waitingMessages.length && !chat?.archived && !chat?.merged" class="message-queue" aria-label="待发送消息">
               <div class="message-queue-heading">
@@ -1238,8 +1301,9 @@ onUnmounted(() => {
                   <template v-else>
                     <div class="queued-content">
                       <span class="queued-text" :title="item.text">{{ item.text }}</span>
-                      <span v-if="item.references.length" class="queued-files" :title="item.references.join('\n')"
-                        :aria-label="item.references.length + ' 个引用文件'"><Files />{{ item.references.length }}</span>
+                      <span v-if="item.references.length || item.attachments?.length" class="queued-files"
+                        :title="[...item.references, ...(item.attachments || []).map(file => file.name)].join('\n')">
+                        <Files />{{ item.references.length + (item.attachments?.length || 0) }}</span>
                     </div>
                     <button class="quiet-icon" type="button" aria-label="编辑排队消息" title="编辑排队消息" @click="editQueued(item)"><PencilLine /></button>
                     <button class="quiet-icon" type="button" aria-label="退回输入框" title="退回输入框" @click="retractQueued(item)"><CornerUpLeft /></button>
@@ -1260,6 +1324,11 @@ onUnmounted(() => {
                   <button type="button" :aria-label="'移除引用 ' + path" @click="removeReference(path)"><X /></button>
                 </li>
               </ul>
+              <ul v-if="attachments.length" class="reference-chips" aria-label="本轮附件">
+                <li v-for="file in attachments" :key="file.id" :title="file.name"><Paperclip /><span>{{ file.name }}</span>
+                  <button type="button" :aria-label="'移除附件 ' + file.name" @click="removeAttachment(file.id)"><X /></button>
+                </li>
+              </ul>
               <textarea ref="editor" v-model="prompt" rows="2" aria-label="给 BoltCode 发消息" placeholder="描述你想做的改动…"
                 :disabled="initializing || preparing" aria-autocomplete="list" aria-haspopup="listbox"
                 :aria-controls="fileMentions?.open ? 'reference-options' : undefined"
@@ -1273,6 +1342,10 @@ onUnmounted(() => {
                 <button class="mention-toggle" type="button" aria-label="引用工作区文件" title="引用工作区文件 · @"
                   :aria-expanded="fileMentions?.open || false" :disabled="!appState.repository || initializing || references.length >= 6"
                   @click="insertReferenceTrigger"><AtSign /></button>
+                <button class="mention-toggle" type="button" aria-label="浏览器与桌面" title="浏览器与桌面"
+                  :disabled="controlsBusy" @click="openDesktopTools"><Monitor /></button>
+                <button class="mention-toggle" type="button" aria-label="添加附件" title="添加图片、文档、表格或视频"
+                  :disabled="picking || composerBlocked || attachments.length >= 4" @click="addAttachments"><Paperclip /></button>
                 <details v-if="(chat?.branch || chat?.folderWorkspace) && (!controlsBusy || (managing && removalTarget?.kind === 'memory'))"
                   ref="memoryMenu" class="workspace-memory-menu" @toggle.self="loadWorkspaceMemory()">
                   <summary class="mention-toggle" aria-label="工作区记忆" title="工作区记忆" aria-controls="workspace-memory-panel"><History /></summary>
@@ -1309,7 +1382,7 @@ onUnmounted(() => {
                 </button>
                 <div class="send-actions">
                   <button v-if="currentRunning" class="send stop" type="button" :disabled="stopped" aria-label="停止" title="停止" @click="stop"><Square /></button>
-                  <button v-if="!currentRunning || prompt.trim()" class="send" type="submit" :disabled="!prompt.trim() || composerBlocked"
+                  <button v-if="!currentRunning || prompt.trim() || attachments.length" class="send" type="submit" :disabled="(!prompt.trim() && !attachments.length) || composerBlocked || picking"
                     :aria-label="willQueue ? '加入发送队列' : '发送消息'"
                     :title="willQueue ? 'Enter 加入队列 · Shift+Enter 换行' : 'Enter 发送 · Shift+Enter 换行'"><ArrowUp /></button>
                 </div>
@@ -1334,6 +1407,7 @@ onUnmounted(() => {
     <SettingsDialog ref="settings" :state="appState" :rules="projectRules" :appearance="appearance"
       @saved="modelSaved" @access="toggleAccess" @archive="archiveProject" @appearance="saveAppearance" />
     <UndoDialog ref="undoDialog" @restored="undoRestored" />
+    <DesktopToolsDialog ref="desktopTools" />
     <Transition name="menu">
       <div v-if="threadMenu" ref="threadMenuElement" class="thread-menu" role="menu" :aria-label="threadMenu.chat.title"
         :style="{ left: threadMenu.x + 'px', top: threadMenu.y + 'px' }" @keydown="threadMenuKey">

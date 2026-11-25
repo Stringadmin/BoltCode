@@ -7,12 +7,16 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Stringadmin/BoltCode/desktop/automation"
 	"github.com/Stringadmin/BoltCode/desktop/workbench"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 //go:embed all:frontend/dist
 var frontend embed.FS
+
+//go:embed automation/host/dist/BoltCode.Automation.exe automation/host/dist/BoltCode.Automation.exe.config automation/host/dist/Microsoft.Web.WebView2.Core.dll automation/host/dist/Microsoft.Web.WebView2.WinForms.dll automation/host/dist/WebView2Loader.dll
+var desktopAssets embed.FS
 
 func main() {
 	assets, err := fs.Sub(frontend, "frontend/dist")
@@ -57,6 +61,22 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	hostAssets, err := fs.Sub(desktopAssets, "automation/host/dist")
+	if err != nil {
+		log.Fatal(err)
+	}
+	if automation.Available() {
+		workbench.ConfigureDesktop(service, automation.New(hostAssets))
+	}
+	workbench.ConfigureAttachmentPicker(service, func() ([]string, error) {
+		paths, err := app.Dialog.OpenFile().SetTitle("添加附件").CanChooseFiles(true).
+			AddFilter("图片、文档、表格和视频", "*.png;*.jpg;*.jpeg;*.webp;*.gif;*.txt;*.md;*.csv;*.tsv;*.json;*.docx;*.xlsx;*.pdf;*.mp4").
+			PromptForMultipleSelection()
+		if err != nil && err.Error() == "cancelled by user" {
+			return nil, nil
+		}
+		return paths, err
+	})
 	app.RegisterService(application.NewService(service))
 	app.OnShutdown(func() { workbench.Close(service) })
 	window = app.Window.NewWithOptions(application.WebviewWindowOptions{

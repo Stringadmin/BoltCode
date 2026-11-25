@@ -43,6 +43,11 @@ func (a *Agent) callAPI(system string) ([]byte, Usage, error) {
 			return isGitTool(name)
 		})
 	}
+	for _, tool := range a.DesktopTools {
+		if tool.ReadOnly || mode == ModeBuild {
+			tools = append(tools, tool.Definition)
+		}
+	}
 	payload := buildPayloadWithTools(a.Config, system, a.Messages, tools)
 
 	// Cancelable context so Ctrl+C can interrupt a long API call without

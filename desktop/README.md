@@ -5,7 +5,7 @@ Windows 桌面版使用 Wails、Vue 和现有的 BoltCode Go Agent。源码沿�
 
 ## 构建
 
-需要 Windows x64、支持 Vite 7 的 Node.js，以及 Go 1.26。脚本会使用 Go 1.26.10 或更新的兼容工具链。运行程序需要 Microsoft Edge WebView2 Runtime。使用 Git 工作区和改动审查时需要安装 Git。
+需要 Windows x64、支持 Vite 7 的 Node.js、Go 1.26 和 .NET 8 SDK。脚本会使用 Go 1.26.10 或更新的兼容工具链。运行程序需要 Microsoft Edge WebView2 Runtime，浏览器与桌面工具还需要 Windows 的 .NET Framework 4.8。使用 Git 工作区和改动审查时需要安装 Git。
 
 在仓库根目录运行 `pwsh -File desktop/build.ps1`，产物是 `desktop/bin/BoltCode.exe`。首次构建需要下载依赖。
 
@@ -16,6 +16,10 @@ Windows 桌面版使用 Wails、Vue 和现有的 BoltCode Go Agent。源码沿�
 构建安装包和便携 ZIP 可运行 `pwsh -File desktop/package-windows.ps1 -NsisPath <makensis.exe>`。产物及 SHA-256 校验文件保存在 `desktop/dist/windows/<版本>`。安装包会检查 WebView2 Runtime，并在缺少时提供微软下载入口。
 
 ## 使用
+
+输入框下方的显示器按钮打开「浏览器与桌面」。内置浏览器使用独立浏览会话。可临时授权当前对话读取浏览器，或从窗口列表选择一个 Windows 窗口。Agent 在构建模式下的打开网址、点击和填写均逐次确认。问答与计划模式支持读取。桌面填写和点击适用于提供相应 Windows UI Automation 控件的应用。退出后授权失效，浏览器随 BoltCode 关闭。
+
+输入框回形针支持多选，每条消息最多 4 个附件，合计 20 MB。PNG、JPEG、WebP、GIF 发送为图片，DOCX、XLSX 和 UTF-8 文本或 CSV 在本机提取内容。PDF 随受支持的接口原样发送。MP4 可用于支持视频输入的 OpenRouter 或通义兼容渠道。图片、PDF 和视频需要所选模型支持对应输入。发送时附件内容会交给当前模型，历史列表保留文件名称。
 
 1. 打开本地文件夹，空文件夹也可以使用。普通文件夹以及尚无提交的仓库直接编辑所选目录，有提交的 Git 仓库使用隔离工作区。之后可以从左上角切换最近项目，对话和草稿按项目保存。
 2. 从左下角打开「设置 → 模型与渠道」。保存一套接口与 API Key 后，可在该渠道下添加多个模型。输入栏按渠道分组切换模型，思维强度和上下文大小随模型保存。上下文大小按 tokens 填写，可用 `128k`、`262144` 或 `1m`，留空由 BoltCode 自动设定。具体可用档位和上下文上限由模型和接口决定。「测试连接」使用默认档发送一条简短请求。本机服务可以留空 API Key。

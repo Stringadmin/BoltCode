@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ChevronDown, CircleCheck, FileCode2, FileText, Files, History, RotateCcw } from '@lucide/vue'
+import { ChevronDown, CircleCheck, FileCode2, FileText, Files, History, Paperclip, RotateCcw } from '@lucide/vue'
 import CopyButton from './CopyButton.vue'
 import MarkdownMessage from './MarkdownMessage.vue'
 import TurnActivity from './TurnActivity.vue'
@@ -51,6 +51,9 @@ const turns = computed(() => {
           <p>{{ turn.user.text }}</p>
           <ul v-if="turn.user.references?.length" class="reference-chips" aria-label="引用的文件">
             <li v-for="path in turn.user.references" :key="path" :title="path"><FileCode2 /><span>{{ path }}</span></li>
+          </ul>
+          <ul v-if="turn.user.attachments?.length" class="reference-chips" aria-label="附件">
+            <li v-for="file in turn.user.attachments" :key="file.id" :title="file.name"><Paperclip /><span>{{ file.name }}</span></li>
           </ul>
         </div>
         <span v-if="turn.user.projectRules?.length" class="turn-rules" :title="'本轮项目规则 · ' + turn.user.projectRules.join(', ')">

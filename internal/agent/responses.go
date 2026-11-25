@@ -68,7 +68,9 @@ func convertMessagesToResponses(messages []Message) []map[string]interface{} {
 		switch message.Role {
 		case "user":
 			if text, ok := message.Content.(string); ok {
-				if text != "" {
+				if len(message.Media) != 0 {
+					input = append(input, map[string]any{"role": "user", "content": mediaBlocks("responses", text, message.Media)})
+				} else if text != "" {
 					input = append(input, responsesTextMessage("user", "input_text", text))
 				}
 				continue

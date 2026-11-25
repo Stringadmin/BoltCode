@@ -148,11 +148,14 @@ func buildAnthropicPayloadWithTools(cfg Config, system string, messages []Messag
 func anthropicMessages(messages []Message) []Message {
 	var clean []Message
 	for i, message := range messages {
-		if message.Reasoning != nil {
+		if message.Reasoning != nil || len(message.Media) != 0 {
 			if clean == nil {
 				clean = append([]Message(nil), messages...)
 			}
 			clean[i].Reasoning = nil
+			if text, ok := message.Content.(string); ok && message.Role == "user" && len(message.Media) != 0 {
+				clean[i].Content = mediaBlocks("anthropic", text, message.Media)
+			}
 		}
 	}
 	if clean != nil {
@@ -221,9 +224,13 @@ func convertOpenAIConversation(system string, messages []Message, reasoningProfi
 		switch msg.Role {
 		case "user":
 			if content, ok := msg.Content.(string); ok {
+				var payload any = content
+				if len(msg.Media) != 0 {
+					payload = mediaBlocks("chat", content, msg.Media)
+				}
 				out = append(out, map[string]interface{}{
 					"role":    "user",
-					"content": content,
+					"content": payload,
 				})
 			} else {
 				blocks := messageContentBlocks(msg.Content)

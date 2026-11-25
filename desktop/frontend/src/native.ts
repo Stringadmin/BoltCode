@@ -9,6 +9,7 @@ export interface Message {
   progress?: boolean
   durationMs?: number
   references?: string[]
+  attachments?: Attachment[]
   projectRules?: string[]
   workspaceMemory?: WorkspaceMemory
   turnId?: string
@@ -33,7 +34,12 @@ export interface Chat {
 export interface Approval {
   id: string
   command: string
+  kind?: 'browser' | 'desktop'
 }
+
+export interface DesktopWindow { id: string; title: string }
+export interface DesktopAccess { available: boolean; browser: boolean; window: DesktopWindow }
+export interface Attachment { id: string; name: string; kind: string; size: number }
 
 export interface Model {
   id: string

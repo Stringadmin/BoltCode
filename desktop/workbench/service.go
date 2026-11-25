@@ -33,6 +33,7 @@ type Message struct {
 	Progress        bool             `json:"progress,omitempty"`
 	DurationMS      *int64           `json:"durationMs,omitempty"`
 	References      []string         `json:"references,omitempty"`
+	Attachments     []Attachment     `json:"attachments,omitempty"`
 	ProjectRules    []string         `json:"projectRules,omitempty"`
 	WorkspaceMemory *WorkspaceMemory `json:"workspaceMemory,omitempty"`
 	TurnID          string           `json:"turnId,omitempty"`
@@ -113,6 +114,7 @@ type State struct {
 type Confirmation struct {
 	ID      string `json:"id"`
 	Command string `json:"command"`
+	Kind    string `json:"kind,omitempty"`
 }
 
 type Event struct {
@@ -141,18 +143,21 @@ type execution struct {
 }
 
 type Service struct {
-	mu               sync.Mutex
-	root             string
-	data             storage
-	active           *execution
-	checking         *verificationRun
-	closed           bool
-	chooseFolder     func() (string, error)
-	emit             func(Event)
-	review           *snapshot
-	reviewWarmCancel context.CancelFunc
-	reviewWarmJobs   sync.WaitGroup
-	toolMemory       toolMemoryPolicy
+	mu                sync.Mutex
+	root              string
+	data              storage
+	active            *execution
+	checking          *verificationRun
+	closed            bool
+	chooseFolder      func() (string, error)
+	chooseAttachments func() ([]string, error)
+	emit              func(Event)
+	review            *snapshot
+	reviewWarmCancel  context.CancelFunc
+	reviewWarmJobs    sync.WaitGroup
+	toolMemory        toolMemoryPolicy
+	desktopHost       DesktopHost
+	desktopAccess     map[string]DesktopAccess
 }
 
 func New(root string, chooseFolder func() (string, error), emit func(Event)) (*Service, error) {
@@ -380,25 +385,29 @@ func (s *Service) Send(id, prompt, modeName string) error {
 }
 
 func (s *Service) SendWithReferences(id, prompt, modeName string, references []string) error {
-	return s.sendWithReferences(id, prompt, modeName, references, "", false)
+	return s.sendWithReferences(id, prompt, modeName, references, "", nil, false)
 }
 
 // SendQueuedMessage records the client queue ID with the accepted message so
 // that a retry after a window reload cannot submit the same item twice.
 func (s *Service) SendQueuedMessage(id, prompt, modeName string, references []string, queueID string) error {
+	return s.SendQueuedAttachments(id, prompt, modeName, references, queueID, nil)
+}
+
+func (s *Service) SendQueuedAttachments(id, prompt, modeName string, references []string, queueID string, attachments []string) error {
 	if queueID == "" || len(queueID) > 100 {
 		return errors.New("排队消息标识无效")
 	}
-	return s.sendWithReferences(id, prompt, modeName, references, queueID, false)
+	return s.sendWithReferences(id, prompt, modeName, references, queueID, attachments, false)
 }
 
 const continuationPrompt = "请检查当前工作区的进度并继续上次未完成的任务。保留已有改动，避免重复执行已完成的操作。"
 
 func (s *Service) ResumeTask(id, modeName string) error {
-	return s.sendWithReferences(id, continuationPrompt, modeName, nil, "", true)
+	return s.sendWithReferences(id, continuationPrompt, modeName, nil, "", nil, true)
 }
 
-func (s *Service) sendWithReferences(id, prompt, modeName string, references []string, queueID string, continuation bool) error {
+func (s *Service) sendWithReferences(id, prompt, modeName string, references []string, queueID string, attachmentIDs []string, continuation bool) error {
 	started := time.Now()
 	mode, err := agent.ParseMode(modeName)
 	if err != nil {
@@ -442,6 +451,11 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 		s.mu.Unlock()
 		return err
 	}
+	attachments, media, attachmentContext, err := s.prepareAttachments(attachmentIDs, *config)
+	if err != nil {
+		s.mu.Unlock()
+		return err
+	}
 	var workdir string
 	if thread.FolderWorkspace {
 		workdir, err = s.conversationPath(thread)
@@ -458,6 +472,7 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 		s.mu.Unlock()
 		return err
 	}
+	modelPrompt += attachmentContext
 	rulePath, guidance, err := readProjectGuidance(workdir)
 	if err != nil {
 		s.mu.Unlock()
@@ -512,7 +527,8 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 		}
 		thread.Title = string(title)
 	}
-	message := Message{Role: "user", Text: prompt, QueueID: queueID, Continuation: continuation, References: references, TurnID: turnID, ProjectRules: ruleSources, WorkspaceMemory: memory}
+	message := Message{Role: "user", Text: prompt, QueueID: queueID, Continuation: continuation, References: references,
+		Attachments: attachments, TurnID: turnID, ProjectRules: ruleSources, WorkspaceMemory: memory}
 	if continuation {
 		message.Text = ""
 	}
@@ -546,13 +562,20 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 		WorkspaceMemory:    memoryContext,
 		ConversationMemory: conversationContext,
 		ToolLessons:        resolved.ToolLessons,
+		TurnMedia:          media,
 	}
 	engine.ConfirmFn = func(command string) bool { return s.confirm(ctx, run, command) }
+	engine.DesktopTools = s.desktopTools(id, func(kind, description string) bool {
+		return s.confirmAction(ctx, run, kind, description)
+	})
 	engine.EventFn = func(event agent.Event) { s.onAgentEvent(run, event, config.APIKey) }
 	if recorder != nil {
 		engine.ObserveFileEdit = recorder.observe
 	}
 	s.mu.Unlock()
+	for _, item := range attachments {
+		_ = s.DiscardAttachment(item.ID)
+	}
 	defer cancel()
 	defer close(run.done)
 
@@ -561,6 +584,9 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 	s.mu.Lock()
 	// New conversations may have reallocated the backing slice during streaming.
 	thread, _ = s.chat(id)
+	for i := range engine.Messages {
+		engine.Messages[i].Media = nil
+	}
 	thread.History = engine.Messages
 	var checkpointErr error
 	result := TurnResult{Folder: recorder != nil}
@@ -643,6 +669,7 @@ func Close(s *Service) {
 	if s.reviewWarmCancel != nil {
 		s.reviewWarmCancel()
 	}
+	host := s.desktopHost
 	s.mu.Unlock()
 	if run != nil {
 		<-run.done
@@ -651,6 +678,9 @@ func Close(s *Service) {
 		<-checking.done
 	}
 	s.reviewWarmJobs.Wait()
+	if host != nil {
+		host.Close()
+	}
 }
 
 func (s *Service) AnswerApproval(id string, approved bool) {
@@ -663,10 +693,14 @@ func (s *Service) AnswerApproval(id string, approved bool) {
 }
 
 func (s *Service) confirm(ctx context.Context, run *execution, command string) bool {
+	return s.confirmAction(ctx, run, "", command)
+}
+
+func (s *Service) confirmAction(ctx context.Context, run *execution, kind, command string) bool {
 	if ctx.Err() != nil {
 		return false
 	}
-	prompt := &Confirmation{ID: idgen.New("a"), Command: command}
+	prompt := &Confirmation{ID: idgen.New("a"), Command: command, Kind: kind}
 	decision := make(chan bool, 1)
 	s.mu.Lock()
 	run.prompt, run.decision = prompt, decision

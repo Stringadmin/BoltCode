@@ -87,6 +87,23 @@ func safeJoin(workdir, path string) (string, error) {
 
 // ExecTool executes a tool call and returns the result string.
 func (a *Agent) ExecTool(call ToolCall) ToolResult {
+	for _, tool := range a.DesktopTools {
+		if tool.Definition["name"] != call.Name {
+			continue
+		}
+		if !tool.ReadOnly && a.EffectiveMode() != ModeBuild {
+			return ToolResult{ToolUseID: call.ID, Content: "Desktop actions require Build mode.", IsError: true}
+		}
+		var input map[string]string
+		if err := json.Unmarshal(call.Input, &input); err != nil || input == nil || call.invalidInput {
+			return ToolResult{ToolUseID: call.ID, Content: "Pass one JSON object with string values.", IsError: true}
+		}
+		out, err := tool.Run(a.context(), input)
+		if err != nil {
+			return ToolResult{ToolUseID: call.ID, Content: a.truncateToolOutput(err.Error()), IsError: true}
+		}
+		return ToolResult{ToolUseID: call.ID, Content: a.truncateToolOutput(out)}
+	}
 	if a.FolderWorkspace && isGitTool(call.Name) {
 		return ToolResult{ToolUseID: call.ID, Content: "Git tools require a Git worktree workspace.", IsError: true}
 	}

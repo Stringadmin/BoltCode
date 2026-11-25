@@ -22,11 +22,16 @@ $fontLicense = Join-Path $portable 'noto-sans-sc-OFL.txt'
 & (Join-Path $PSScriptRoot 'build.ps1') -Version $Version -Output $binary
 Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination $license
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'frontend/public/licenses/noto-sans-sc-OFL.txt') -Destination $fontLicense
+$webviewNotices = foreach ($name in @('webview2-sdk-LICENSE.txt', 'webview2-sdk-NOTICE.txt')) {
+    $path = Join-Path $portable $name
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot "automation/host/dist/$name") -Destination $path
+    $path
+}
 $installer = Join-Path $out "BoltCode-Setup-$Version-x64.exe"
 $numeric = ($Version -split '-')[0] + '.0'
 & $NsisPath /INPUTCHARSET UTF8 "/DAPP_VERSION=$Version" "/DAPP_NUMERIC_VERSION=$numeric" "/DAPP_FOLDER=$portable" "/DSETUP_FILE=$installer" (Join-Path $PSScriptRoot 'installer.nsi')
 $archive = Join-Path $out "BoltCode-$Version-win-x64.zip"
-Compress-Archive -LiteralPath $binary, $license, $fontLicense -DestinationPath $archive -Force
+Compress-Archive -LiteralPath (@($binary, $license, $fontLicense) + $webviewNotices) -DestinationPath $archive -Force
 $hashes = foreach ($path in @($installer, $archive)) {
     $file = Get-FileHash -LiteralPath $path -Algorithm SHA256
     '{0}  {1}' -f $file.Hash.ToLowerInvariant(), (Split-Path $path -Leaf)

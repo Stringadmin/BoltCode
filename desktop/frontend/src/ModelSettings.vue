@@ -18,6 +18,7 @@ const url = ref('')
 const key = ref('')
 const label = ref('')
 const modelID = ref('')
+const contextWindow = ref('')
 const effort = ref<ReasoningEffort>('auto')
 const busy = ref('')
 const error = ref('')
@@ -77,6 +78,7 @@ function editModel(model?: Model) {
   editingID.value = model?.id || ''
   label.value = model?.label || ''
   modelID.value = model?.name || ''
+  contextWindow.value = model?.contextWindow ? String(model.contextWindow) : ''
   effort.value = model?.reasoningEffort || 'auto'
   modelEditor.value = true
   channelEditor.value = false
@@ -102,7 +104,8 @@ async function saveModel() {
   busy.value = 'model'
   clearFeedback()
   try {
-    await native<Model>('SaveChannelModel', selectedID.value, editingID.value, label.value, modelID.value, effort.value)
+    await native<Model>('SaveChannelModelWithContext', selectedID.value, editingID.value, label.value,
+      modelID.value, effort.value, contextWindow.value)
     modelEditor.value = false
     emit('saved')
   } catch (cause) {
@@ -182,7 +185,11 @@ async function activate(id: string) {
         </div>
         <ul v-if="models.length" class="settings-list">
           <li v-for="model in models" :key="model.id">
-            <Cpu /><div><strong>{{ model.label }}</strong><small>{{ model.name }}</small></div>
+            <Cpu />
+            <div>
+              <strong>{{ model.label }}</strong>
+              <small>{{ model.name }}<template v-if="model.contextWindow"> · {{ model.contextWindow.toLocaleString() }} tokens</template></small>
+            </div>
             <span v-if="model.id === active.id" class="settings-current"><Check /> 当前</span>
             <button v-else class="action outline" type="button" :disabled="!!busy || !model.ready" @click="activate(model.id)">使用</button>
             <button class="quiet-icon" type="button" :aria-label="'编辑模型 ' + model.label" title="编辑模型" :disabled="!!busy" @click="editModel(model)"><PencilLine /></button>
@@ -200,6 +207,9 @@ async function activate(id: string) {
             </select><ChevronDown class="select-chevron" aria-hidden="true" /></span>
           </label>
           <label class="settings-field-wide">模型 ID<input v-model.trim="modelID" required spellcheck="false" autocomplete="off"></label>
+          <label>上下文大小（tokens）
+            <input v-model.trim="contextWindow" maxlength="32" placeholder="留空自动 · 例如 128k" spellcheck="false" autocomplete="off">
+          </label>
         </fieldset>
         <div class="settings-actions">
           <button class="action outline" type="button" :disabled="!!busy || !modelID" @click="testModel"><Radio /> {{ busy === 'test' ? '测试中…' : '测试连接' }}</button>

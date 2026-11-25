@@ -30,6 +30,7 @@ func TestModelChannelsMigrateAndShareCredentials(t *testing.T) {
 		record("second", "old-channel-key", agent.ReasoningXHigh),
 		record("separate", "different-key", agent.ReasoningLow),
 	}}
+	legacy.Profiles[1].ContextWindow = 256_000
 	raw, err := json.Marshal(legacy)
 	if err != nil {
 		t.Fatal(err)
@@ -39,7 +40,8 @@ func TestModelChannelsMigrateAndShareCredentials(t *testing.T) {
 	}
 	state := service.State()
 	if len(state.ModelChannels) != 2 || len(state.Models) != 3 || state.Models[0].ChannelID != state.Models[1].ChannelID ||
-		state.Models[2].ChannelID == state.Models[1].ChannelID || state.Model.ID != "second" || state.Model.ReasoningEffort != agent.ReasoningXHigh {
+		state.Models[2].ChannelID == state.Models[1].ChannelID || state.Model.ID != "second" ||
+		state.Model.ReasoningEffort != agent.ReasoningXHigh || state.Model.ContextWindow != 256_000 {
 		t.Fatalf("incorrect migration: channels=%+v, models=%+v, active=%+v", state.ModelChannels, state.Models, state.Model)
 	}
 	sharedID := state.Model.ChannelID
@@ -73,4 +75,57 @@ func TestModelChannelsMigrateAndShareCredentials(t *testing.T) {
 	if err != nil || strings.Contains(string(raw), "rotated-channel-key") || strings.Count(string(raw), "\"key\":") != 2 {
 		t.Fatal("profile storage did not keep one wrapped key per channel")
 	}
+}
+
+func TestChannelModelContextWindow(t *testing.T) {
+	t.Setenv("BOLTCODE_CONTEXT_WINDOW", "128000")
+	root := t.TempDir()
+	service, err := New(root, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	channel, err := service.SaveModelChannel("", "Local", "openai", "http://localhost:8080/v1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := service.SaveChannelModelWithContext(channel.ID, "", "First", "first", "auto", "256k")
+	if err != nil || first.ContextWindow != 256_000 {
+		t.Fatalf("save context window: %d, %v", first.ContextWindow, err)
+	}
+	second, err := service.SaveChannelModelWithContext(channel.ID, "", "Second", "second", "auto", "1m")
+	if err != nil || second.ContextWindow != 1_000_000 {
+		t.Fatalf("save second context window: %d, %v", second.ContextWindow, err)
+	}
+	if _, err := service.SaveChannelModelWithContext(channel.ID, first.ID, "First", "first", "auto", "invalid"); err == nil {
+		t.Fatal("invalid context window was accepted")
+	}
+	if _, err := service.SaveChannelModel(channel.ID, first.ID, "Renamed", "first", "auto"); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := New(root, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkWindow := func(id string, configured, effective int) {
+		t.Helper()
+		if err := reopened.SelectModel(id); err != nil {
+			t.Fatal(err)
+		}
+		if got := reopened.State().Model.ContextWindow; got != configured {
+			t.Fatalf("model %s context window in state = %d, want %d", id, got, configured)
+		}
+		config, err := reopened.agentConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := (&agent.Agent{Config: *config}).ContextWindow(); got != effective {
+			t.Fatalf("model %s agent context window = %d, want %d", id, got, effective)
+		}
+	}
+	checkWindow(second.ID, 1_000_000, 1_000_000)
+	checkWindow(first.ID, 256_000, 256_000)
+	if _, err := reopened.SaveChannelModelWithContext(channel.ID, first.ID, "Renamed", "first", "auto", ""); err != nil {
+		t.Fatal(err)
+	}
+	checkWindow(first.ID, 0, 128_000)
 }

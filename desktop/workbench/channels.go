@@ -85,10 +85,10 @@ func (m *savedModel) summary() Model {
 	return model
 }
 
-func storedModel(model Model, contextWindow int) savedModel {
+func storedModel(model Model) savedModel {
 	model.Provider, model.BaseURL = "", ""
 	model.Ready, model.HasKey, model.ReasoningSupported = false, false, false
-	return savedModel{Model: model, ContextWindow: contextWindow}
+	return savedModel{Model: model}
 }
 
 func (c savedChannel) matches(provider, address, key string) bool {
@@ -130,7 +130,7 @@ func (m *modelStore) migrateChannels() {
 		}
 		model := record.Model
 		model.ChannelID = channel.ID
-		*record = storedModel(model, record.ContextWindow)
+		*record = storedModel(model)
 	}
 }
 
@@ -196,6 +196,18 @@ func (s *Service) SaveModelChannel(id, label, provider, baseURL, key string) (Mo
 }
 
 func (s *Service) SaveChannelModel(channelID, id, label, name, rawEffort string) (Model, error) {
+	return s.saveChannelModel(channelID, id, label, name, rawEffort, nil)
+}
+
+func (s *Service) SaveChannelModelWithContext(channelID, id, label, name, rawEffort, rawContextWindow string) (Model, error) {
+	window, err := agent.ParseContextWindow(rawContextWindow)
+	if err != nil {
+		return Model{}, err
+	}
+	return s.saveChannelModel(channelID, id, label, name, rawEffort, &window)
+}
+
+func (s *Service) saveChannelModel(channelID, id, label, name, rawEffort string, contextWindow *int) (Model, error) {
 	name, label = strings.TrimSpace(name), strings.Join(strings.Fields(label), " ")
 	if name == "" {
 		return Model{}, errors.New("请输入模型 ID")
@@ -227,11 +239,15 @@ func (s *Service) SaveChannelModel(channelID, id, label, name, rawEffort string)
 	if id == "" {
 		id = idgen.New("m")
 	}
-	contextWindow := 0
-	if previous != nil && previous.Name == name {
-		contextWindow = previous.ContextWindow
+	window := 0
+	if contextWindow != nil {
+		window = *contextWindow
+	} else if previous != nil && previous.Name == name {
+		window = previous.ContextWindow
 	}
-	record := storedModel(Model{ID: id, ChannelID: channelID, Label: label, Name: name, ReasoningEffort: effort}, contextWindow)
+	record := storedModel(Model{
+		ID: id, ChannelID: channelID, Label: label, Name: name, ReasoningEffort: effort, ContextWindow: window,
+	})
 	hydrated := store.hydrate(&record)
 	cfg, err := hydrated.config()
 	if err != nil {

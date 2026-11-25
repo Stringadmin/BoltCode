@@ -44,6 +44,7 @@ export interface Model {
   baseURL: string
   ready: boolean
   hasKey: boolean
+  contextWindow?: number
   reasoningEffort?: 'auto' | 'low' | 'medium' | 'high' | 'xhigh'
   reasoningSupported?: boolean
 }

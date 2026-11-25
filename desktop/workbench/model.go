@@ -28,6 +28,7 @@ type Model struct {
 	BaseURL            string                `json:"baseURL,omitempty"`
 	Ready              bool                  `json:"ready"`
 	HasKey             bool                  `json:"hasKey"`
+	ContextWindow      int                   `json:"contextWindow,omitempty"`
 	ReasoningEffort    agent.ReasoningEffort `json:"reasoningEffort,omitempty"`
 	ReasoningSupported bool                  `json:"reasoningSupported"`
 }
@@ -55,9 +56,8 @@ func modelProviders() []Provider {
 
 type savedModel struct {
 	Model
-	Key           string `json:"key,omitempty"`
-	ContextWindow int    `json:"contextWindow,omitempty"`
-	fromCLI       bool
+	Key     string `json:"key,omitempty"`
+	fromCLI bool
 }
 
 type modelStore struct {
@@ -86,8 +86,8 @@ func (s *Service) loadModels() (modelStore, error) {
 			}
 			store.Active = legacyModelID
 			store.Profiles = append(store.Profiles, savedModel{
-				Model: modelSummary(legacyModelID, cfg.Model, *cfg),
-				Key:   cfg.APIKey, ContextWindow: cfg.ContextWindow,
+				Model:   modelSummary(legacyModelID, cfg.Model, *cfg),
+				Key:     cfg.APIKey,
 				fromCLI: true,
 			})
 		}
@@ -254,7 +254,8 @@ func isLoopbackEndpoint(address string) bool {
 
 func modelSummary(id, label string, config agent.Config) Model {
 	return Model{ID: id, Label: label, Provider: config.Provider, Name: config.Model, BaseURL: config.BaseURL,
-		Ready: true, HasKey: config.APIKey != "", ReasoningEffort: agent.NormalizeReasoningEffort(config.ReasoningEffort),
+		Ready: true, HasKey: config.APIKey != "", ContextWindow: config.ContextWindow,
+		ReasoningEffort:    agent.NormalizeReasoningEffort(config.ReasoningEffort),
 		ReasoningSupported: agent.SupportsReasoningSelection(config)}
 }
 
@@ -324,7 +325,7 @@ func (s *Service) saveModelProfile(store modelStore, id, label, provider, name, 
 		return Model{}, err
 	}
 	model.ChannelID = channel.ID
-	record := storedModel(model, config.ContextWindow)
+	record := storedModel(model)
 	if previous == nil {
 		store.Profiles = append(store.Profiles, record)
 	} else {

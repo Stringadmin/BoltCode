@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -59,6 +60,19 @@ func (lesson ToolLesson) Guidance(mode Mode) string {
 		}
 	}
 	return ""
+}
+
+// EnvironmentKey identifies the tool contract and model endpoint a correction was tested with.
+func (lesson ToolLesson) EnvironmentKey(config Config) string {
+	shell := ""
+	if lesson.Tool == "run_command" {
+		shell = shellName()
+	}
+	data, err := json.Marshal([]any{runtime.GOOS, shell, config.Provider, config.Model, providerURL(config), toolSchema(lesson.Tool)})
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
 func toolArgumentType(schema map[string]any, field string) string {
@@ -154,9 +168,9 @@ func commandFailureLesson(command, output string) ToolLesson {
 }
 
 type toolRepairAttempt struct {
-	lesson  ToolLesson
-	command string
-	round   int
+	lesson ToolLesson
+	input  string
+	round  int
 }
 
 func (a *Agent) observeToolRepair(call ToolCall, result ToolResult) {
@@ -166,7 +180,7 @@ func (a *Agent) observeToolRepair(call ToolCall, result ToolResult) {
 	if result.IsError {
 		if result.lesson.Kind != "" {
 			a.toolRepairAttempts[call.Name] = toolRepairAttempt{
-				lesson: result.lesson, command: windowsFailedCommand(call, result.lesson), round: a.Stats.Rounds,
+				lesson: result.lesson, input: repairInput(call, result.lesson), round: a.Stats.Rounds,
 			}
 		}
 		return
@@ -181,17 +195,29 @@ func (a *Agent) observeToolRepair(call ToolCall, result ToolResult) {
 	}
 }
 
-func windowsFailedCommand(call ToolCall, lesson ToolLesson) string {
+func repairInput(call ToolCall, lesson ToolLesson) string {
 	if lesson.Kind == windowsShell {
 		return strings.TrimSpace(toolInputValue(call, "command"))
 	}
-	return ""
+	if lesson.Field == "" {
+		return ""
+	}
+	var input map[string]json.RawMessage
+	if err := json.Unmarshal(call.Input, &input); err != nil || input == nil {
+		return ""
+	}
+	delete(input, lesson.Field)
+	data, err := json.Marshal(input)
+	if err != nil {
+		return ""
+	}
+	return string(data)
 }
 
 func (attempt toolRepairAttempt) correctedBy(call ToolCall) bool {
 	if attempt.lesson.Kind == windowsShell {
 		match := explicitPowerShell.FindStringSubmatch(strings.TrimSpace(toolInputValue(call, "command")))
-		return match != nil && strings.Trim(strings.TrimSpace(match[1]), "\"") == attempt.command
+		return match != nil && strings.Trim(strings.TrimSpace(match[1]), "\"") == attempt.input
 	}
 	if attempt.lesson.Field == "" {
 		return true
@@ -201,5 +227,5 @@ func (attempt toolRepairAttempt) correctedBy(call ToolCall) bool {
 		return false
 	}
 	_, present := input[attempt.lesson.Field]
-	return present
+	return present && attempt.input != "" && repairInput(call, attempt.lesson) == attempt.input
 }

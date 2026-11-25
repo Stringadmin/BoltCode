@@ -1,0 +1,92 @@
+package workbench
+
+import (
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Stringadmin/BoltCode/internal/agent"
+)
+
+type toolMemoryPolicy uint8
+
+const (
+	toolMemoryScoped toolMemoryPolicy = iota
+	toolMemoryOff
+	toolMemoryBaseline
+	toolMemoryEnvironment
+)
+
+type toolRecoveryRecord struct {
+	Lesson       agent.ToolLesson `json:"lesson"`
+	Environment  string           `json:"environment"`
+	ChatID       string           `json:"chatId"`
+	MessageIndex int              `json:"messageIndex"`
+	RecordedAt   time.Time        `json:"recordedAt"`
+}
+
+func (s *Service) rememberToolLessons(learned []agent.ToolLesson, config agent.Config, chatID string, messageIndex int) {
+	if len(learned) == 0 {
+		return
+	}
+	const maxLessons = 8
+	settings := s.projectSettings()
+	lessons := slices.Clone(settings.ToolLessons)
+	records := slices.Clone(settings.ToolRecovery)
+	now := time.Now().UTC()
+	for _, lesson := range learned {
+		lessons = slices.DeleteFunc(lessons, func(previous agent.ToolLesson) bool { return previous == lesson })
+		lessons = append(lessons, lesson)
+		environment := lesson.EnvironmentKey(config)
+		if environment == "" {
+			continue
+		}
+		records = slices.DeleteFunc(records, func(previous toolRecoveryRecord) bool {
+			return previous.Lesson == lesson && previous.Environment == environment
+		})
+		records = append(records, toolRecoveryRecord{lesson, environment, chatID, messageIndex, now})
+	}
+	settings.ToolLessons = slices.Clone(lessons[max(0, len(lessons)-maxLessons):])
+	settings.ToolRecovery = slices.Clone(records[max(0, len(records)-maxLessons):])
+	s.setProjectSettings(settings)
+}
+
+func (s *Service) toolLessonsForTurn(baseline []agent.ToolLesson, config agent.Config, prompt string, references []string) []agent.ToolLesson {
+	switch s.toolMemory {
+	case toolMemoryOff:
+		return nil
+	case toolMemoryBaseline:
+		return baseline
+	}
+	prompt = strings.ToLower(prompt)
+	var selected []agent.ToolLesson
+	for _, record := range s.projectSettings().ToolRecovery {
+		lesson := record.Lesson
+		if !slices.Contains(baseline, lesson) || record.Environment != lesson.EnvironmentKey(config) {
+			continue
+		}
+		if s.toolMemory == toolMemoryEnvironment || relevantToolLesson(lesson, prompt, len(references) > 0) {
+			selected = append(selected, lesson)
+		}
+	}
+	return selected
+}
+
+func relevantToolLesson(lesson agent.ToolLesson, prompt string, hasReferences bool) bool {
+	switch lesson.Tool {
+	case "read_file":
+		return hasReferences || containsPhrase(prompt, "read a file", "read the file", "read this file", "read_file", "读取", "阅读代码", "打开文件", "查看文件")
+	case "search_code":
+		return containsPhrase(prompt, "search the code", "search the repo", "search_code", "搜索代码", "全局搜索", "查找关键词")
+	case "run_command":
+		if lesson.Kind == "windows_shell" {
+			return containsPhrase(prompt, "powershell", "get-childitem", "get-content", "select-string", "test-path")
+		}
+		return containsPhrase(prompt, "run the command", "run this command", "run_command", "执行命令", "运行命令")
+	}
+	return false
+}
+
+func containsPhrase(text string, phrases ...string) bool {
+	return slices.ContainsFunc(phrases, func(phrase string) bool { return strings.Contains(text, phrase) })
+}

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -18,10 +17,11 @@ type ProjectChecks struct {
 }
 
 type projectPreferences struct {
-	Repository  string             `json:"repository"`
-	Checks      ProjectChecks      `json:"checks"`
-	FullAccess  bool               `json:"fullAccess,omitempty"`
-	ToolLessons []agent.ToolLesson `json:"toolLessons,omitempty"`
+	Repository   string               `json:"repository"`
+	Checks       ProjectChecks        `json:"checks"`
+	FullAccess   bool                 `json:"fullAccess,omitempty"`
+	ToolLessons  []agent.ToolLesson   `json:"toolLessons,omitempty"`
+	ToolRecovery []toolRecoveryRecord `json:"toolRecovery,omitempty"`
 }
 
 func (s *Service) projectSettings() projectPreferences {
@@ -99,25 +99,10 @@ func (s *Service) setProjectSettings(settings projectPreferences) {
 			next = append(next, entry)
 		}
 	}
-	if settings.FullAccess || settings.Checks != (ProjectChecks{}) || len(settings.ToolLessons) != 0 {
+	if settings.FullAccess || settings.Checks != (ProjectChecks{}) || len(settings.ToolLessons)+len(settings.ToolRecovery) != 0 {
 		next = append(next, settings)
 	}
 	s.data.Projects = next
-}
-
-func (s *Service) rememberToolLessons(learned []agent.ToolLesson) {
-	if len(learned) == 0 {
-		return
-	}
-	const maxToolLessons = 8
-	settings := s.projectSettings()
-	lessons := slices.Clone(settings.ToolLessons)
-	for _, lesson := range learned {
-		lessons = slices.DeleteFunc(lessons, func(previous agent.ToolLesson) bool { return previous == lesson })
-		lessons = append(lessons, lesson)
-	}
-	settings.ToolLessons = slices.Clone(lessons[max(0, len(lessons)-maxToolLessons):])
-	s.setProjectSettings(settings)
 }
 
 func readProjectGuidance(workdir string) (path, text string, err error) {

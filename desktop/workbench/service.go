@@ -149,6 +149,7 @@ type Service struct {
 	chooseFolder func() (string, error)
 	emit         func(Event)
 	review       *snapshot
+	toolMemory   toolMemoryPolicy
 }
 
 func New(root string, chooseFolder func() (string, error), emit func(Event)) (*Service, error) {
@@ -489,6 +490,7 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 	var memory *WorkspaceMemory
 	memoryContext, conversationContext := "", ""
 	resolved := s.workspaceMemory(thread, workdir, true, mode)
+	resolved.ToolLessons = s.toolLessonsForTurn(resolved.ToolLessons, *config, prompt, references)
 	resolved.Notes = notesForTurn(s.conversationNotes(id), prompt, references, config.APIKey)
 	if len(resolved.Notes) > 0 {
 		data, _ := json.Marshal(resolved.Notes)
@@ -601,7 +603,7 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 	}
 	s.active = nil
 	previousProjects := s.data.Projects
-	s.rememberToolLessons(engine.LearnedToolLessons)
+	s.rememberToolLessons(engine.LearnedToolLessons, *config, id, messageIndex)
 	saveErr := s.save()
 	if saveErr != nil {
 		s.data.Projects = previousProjects

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ChevronDown, CircleCheck, FileJson, FileText, NotebookPen, Terminal } from '@lucide/vue'
+import { ChevronDown, CircleCheck, FileJson, FileText, NotebookPen, Terminal, Trash2 } from '@lucide/vue'
 import type { WorkspaceMemory } from './native'
 
 const props = defineProps<{ memory: WorkspaceMemory }>()
+const emit = defineEmits<{ delete: [id: string, name: string, projectWide: boolean] }>()
 const groups = [
   { id: 'all', label: '全部' },
   { id: 'evidence', label: '依据与经验' },
@@ -75,16 +76,19 @@ function describeLesson(lesson: NonNullable<WorkspaceMemory['toolLessons']>[numb
               <small :title="new Date(check.finishedAt).toLocaleString()">Git 快照 · {{ check.tree.slice(0, 12) }}</small>
             </div>
           </li>
-          <li v-for="lesson in memory.toolLessons" :key="[lesson.tool, lesson.kind, lesson.field, lesson.type].join(':')">
+          <li v-for="(lesson, index) in memory.toolLessons" :key="[lesson.tool, lesson.kind, lesson.field, lesson.type].join(':')" class="memory-lesson">
             <CircleCheck class="success" aria-hidden="true" />
             <div><strong>已验证的工具纠错</strong> <code>{{ lesson.tool }}</code><small>{{ describeLesson(lesson) }}</small></div>
+            <button v-if="memory.toolLessonIds?.[index]" type="button" class="quiet-icon memory-delete" title="删除工具经验"
+              :aria-label="'删除工具经验 ' + lesson.tool + ' ' + describeLesson(lesson)"
+              @click="emit('delete', memory.toolLessonIds[index], lesson.tool + ' · ' + describeLesson(lesson), true)"><Trash2 /></button>
           </li>
         </ul>
       </section>
       <section v-if="counts.notes && (group !== 'evidence' || !counts.evidence)" class="memory-section" aria-label="对话笔记，待核对">
         <h3>对话笔记 <span>待核对</span></h3>
         <ul class="memory-notes">
-          <li v-for="note in memory.notes" :key="JSON.stringify(note)">
+          <li v-for="note in memory.notes" :key="note.id || JSON.stringify(note)">
             <details class="memory-note">
               <summary :title="note.label || undefined">
                 <FileText v-if="note.kind === 'file'" aria-hidden="true" />
@@ -99,6 +103,9 @@ function describeLesson(lesson: NonNullable<WorkspaceMemory['toolLessons']>[numb
               <div class="memory-note-detail">
                 <code v-if="note.kind === 'file' && note.label">{{ note.label }}</code>
                 <p>{{ note.value }}</p>
+                <button v-if="note.id" type="button" class="quiet-icon memory-delete" title="删除笔记"
+                  :aria-label="'删除笔记 ' + noteTitle(note)"
+                  @click="emit('delete', note.id, note.label ? noteTitle(note) : note.value.slice(0, 90), false)"><Trash2 /></button>
               </div>
             </details>
           </li>

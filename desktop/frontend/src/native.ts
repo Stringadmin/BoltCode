@@ -121,7 +121,8 @@ export interface WorkspaceMemory {
   facts?: { key: string; value: string; source: string; version: string; firstSeen?: string }[]
   checks?: { id: string; tree: string; finishedAt: string }[]
   toolLessons?: { tool: string; kind: string; field?: string; type?: string }[]
-  notes?: { kind: string; label?: string; value: string }[]
+  toolLessonIds?: string[]
+  notes?: { id?: string; kind: string; label?: string; value: string }[]
 }
 
 export interface CheckResult {

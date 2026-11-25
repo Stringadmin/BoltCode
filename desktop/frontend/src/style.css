@@ -354,6 +354,7 @@ h1 { font-size: 16px; font-weight: 680; overflow: hidden; text-overflow: ellipsi
   font-size: 12px; line-height: 18px;
 }
 .memory-evidence li { border-radius: 6px; background: var(--surface); overflow-wrap: anywhere; }
+.memory-evidence .memory-lesson:has(.memory-delete) { grid-template-columns: 15px minmax(0, 1fr) auto; }
 .memory-evidence li > svg, .memory-note > summary > svg { width: 14px; height: 14px; color: var(--muted); }
 .memory-evidence li > svg { margin-top: 2px; }
 .memory-evidence li > svg.success { color: var(--green); }
@@ -378,6 +379,8 @@ h1 { font-size: 16px; font-weight: 680; overflow: hidden; text-overflow: ellipsi
 .memory-note-detail { display: grid; gap: 5px; padding: 8px 9px 9px 31px; font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
 .memory-note-detail code { color: var(--muted); }
 .memory-note-detail p { white-space: pre-wrap; }
+.memory-note-detail .memory-delete { justify-self: end; }
+.memory-delete:hover, .memory-delete:focus-visible { color: var(--rose); background: var(--rose-bg); }
 .undo-trigger { display: inline-flex; align-items: center; gap: 4px; padding: 2px 5px; border-radius: 5px; color: var(--muted); font-size: 11px; }
 .undo-trigger svg { width: 13px; height: 13px; }
 button.undo-trigger:hover { color: var(--active); background: var(--tint); }

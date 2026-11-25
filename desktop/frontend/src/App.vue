@@ -82,7 +82,12 @@ const archivedOpen = ref(false)
 const threadMenuElement = ref<HTMLElement>()
 const threadMenu = ref<{ chat: Chat; x: number; y: number; anchor: HTMLElement }>()
 const removalDialog = ref<HTMLDialogElement>()
-const removalTarget = ref<{ kind: 'chat' | 'project'; id: string; name: string }>()
+const removalTarget = ref<
+  { kind: 'chat' | 'project'; id: string; name: string } |
+  { kind: 'memory'; id: string; name: string; chatID: string; projectWide: boolean }
+>()
+const removalAction = computed(() => removalTarget.value?.kind === 'memory' ? '删除记忆' :
+  removalTarget.value?.kind === 'chat' ? '删除对话' : '移除项目')
 const removalError = ref('')
 const deleteProjectRecords = ref(false)
 const managing = ref(false)
@@ -791,12 +796,12 @@ function closeReview(restoreFocus = false) {
   }
 }
 
-async function loadWorkspaceMemory() {
+async function loadWorkspaceMemory(keepCurrent = false) {
   const menu = memoryMenu.value
   const id = selected.value
   const request = ++memoryRequest
   if (!menu?.open || !id) return
-  workspaceMemory.value = undefined
+  if (!keepCurrent) workspaceMemory.value = undefined
   memoryError.value = ''
   fileMentions.value?.dismiss()
   try {
@@ -878,6 +883,10 @@ function confirmProjectRemoval(item: Repository) {
   void showRemovalDialog({ kind: 'project', id: item.path, name: item.name })
 }
 
+function confirmMemoryRemoval(id: string, name: string, projectWide: boolean) {
+  if (selected.value && !controlsBusy.value) void showRemovalDialog({ kind: 'memory', id, name, chatID: selected.value, projectWide })
+}
+
 async function showRemovalDialog(target: NonNullable<typeof removalTarget.value>) {
   removalError.value = ''
   deleteProjectRecords.value = false
@@ -907,6 +916,13 @@ async function removeRecords() {
   removalError.value = ''
   managing.value = true
   try {
+    if (target.kind === 'memory') {
+      await native('DeleteWorkspaceMemory', target.chatID, target.id)
+      await loadWorkspaceMemory(true)
+      removalDialog.value?.close()
+      showToast('已删除记忆', 'success')
+      return
+    }
     if (target.kind === 'chat') {
       const key = draftKey(appState.value.repository, target.id)
       await native('DeleteChat', target.id)
@@ -927,13 +943,17 @@ async function removeRecords() {
     else report(cause)
   } finally {
     managing.value = false
+    if (target.kind === 'memory' && !removalDialog.value?.open) {
+      void nextTick(() => memoryMenu.value?.querySelector<HTMLButtonElement>('.workspace-memory-header button')?.focus({ preventScroll: true }))
+    }
   }
 }
 
 function dismissMenus(event: PointerEvent) {
   if (threadMenu.value && !threadMenuElement.value?.contains(event.target as Node)) closeThreadMenu()
   if (projects.value?.open && !projects.value.contains(event.target as Node)) projects.value.open = false
-  if (memoryMenu.value?.open && !memoryMenu.value.contains(event.target as Node)) memoryMenu.value.open = false
+  const confirmingMemory = removalTarget.value?.kind === 'memory' && removalDialog.value?.open
+  if (memoryMenu.value?.open && !confirmingMemory && !memoryMenu.value.contains(event.target as Node)) memoryMenu.value.open = false
 }
 
 function closeOverlay(event: KeyboardEvent) {
@@ -1254,7 +1274,8 @@ onUnmounted(() => {
                 <button class="mention-toggle" type="button" aria-label="引用工作区文件" title="引用工作区文件 · @"
                   :aria-expanded="fileMentions?.open || false" :disabled="!appState.repository || initializing || references.length >= 6"
                   @click="insertReferenceTrigger"><AtSign /></button>
-                <details v-if="(chat?.branch || chat?.folderWorkspace) && !controlsBusy" ref="memoryMenu" class="workspace-memory-menu" @toggle.self="loadWorkspaceMemory">
+                <details v-if="(chat?.branch || chat?.folderWorkspace) && (!controlsBusy || (managing && removalTarget?.kind === 'memory'))"
+                  ref="memoryMenu" class="workspace-memory-menu" @toggle.self="loadWorkspaceMemory()">
                   <summary class="mention-toggle" aria-label="工作区记忆" title="工作区记忆" aria-controls="workspace-memory-panel"><History /></summary>
                   <section id="workspace-memory-panel" class="workspace-memory-popover" aria-labelledby="workspace-memory-heading">
                     <header class="workspace-memory-header">
@@ -1265,7 +1286,7 @@ onUnmounted(() => {
                     <p v-else-if="!workspaceMemory" class="memory-empty" role="status">正在读取记忆…</p>
                     <p v-else-if="!workspaceMemory.facts?.length && !workspaceMemory.checks?.length && !workspaceMemory.toolLessons?.length && !workspaceMemory.notes?.length"
                       class="memory-empty">这条对话暂无记忆。</p>
-                    <WorkspaceMemoryList v-else :memory="workspaceMemory" />
+                    <WorkspaceMemoryList v-else :memory="workspaceMemory" @delete="confirmMemoryRemoval" />
                   </section>
                 </details>
                 <ModelPicker v-if="appState.models.length" ref="modelPicker" :model="appState.model" :groups="modelGroups" :disabled="controlsBusy"
@@ -1329,10 +1350,13 @@ onUnmounted(() => {
     <dialog ref="removalDialog" class="settings-dialog removal-dialog" aria-labelledby="removal-title" aria-describedby="removal-detail"
       @cancel="managing && $event.preventDefault()" @close="afterDialogExit($event, () => { removalTarget = undefined })">
       <form v-if="removalTarget" @submit.prevent="removeRecords">
-        <h2 id="removal-title"><Trash2 /> {{ removalTarget.kind === 'chat' ? '删除对话？' : '移除项目？' }}</h2>
+        <h2 id="removal-title"><Trash2 /> {{ removalAction }}？</h2>
         <div id="removal-detail">
           <p><strong>{{ removalTarget.name }}</strong></p>
           <p v-if="removalTarget.kind === 'chat'" class="muted">对话、草稿和相关记忆会永久删除。Git 工作区文件会保留。</p>
+          <p v-else-if="removalTarget.kind === 'memory'" class="muted">
+            {{ removalTarget.projectWide ? '此项目的后续对话将停止召回这条工具经验。' : '此对话后续将停止召回这条笔记。' }}已有对话和当时的引用记录会保留。
+          </p>
           <p v-else class="muted">项目会从列表移除。磁盘上的项目和工作区文件会保留。</p>
         </div>
         <label v-if="removalTarget.kind === 'project'" class="removal-option">
@@ -1343,7 +1367,7 @@ onUnmounted(() => {
         <div class="actions">
           <button class="action outline" type="button" autofocus :disabled="managing" @click="removalDialog?.close()">取消</button>
           <button class="action destructive-action" type="submit" :disabled="controlsBusy || choosing">
-            {{ removalTarget.kind === 'chat' ? '删除对话' : '移除项目' }}
+            {{ removalAction }}
           </button>
         </div>
       </form>

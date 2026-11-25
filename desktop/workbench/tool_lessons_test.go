@@ -160,4 +160,31 @@ func TestToolRepairsBecomeProjectLessons(t *testing.T) {
 		strings.Contains(prompt, "run_command") || strings.Contains(prompt, "README.md") {
 		t.Fatalf("wrong lesson context in new Ask chat: %q", prompt)
 	}
+	if len(memory.ToolLessonIDs) != len(expected) {
+		t.Fatalf("deletion IDs = %d, want %d", len(memory.ToolLessonIDs), len(expected))
+	}
+	if err := service.DeleteWorkspaceMemory(second.ID, memory.ToolLessonIDs[0]); err != nil {
+		t.Fatal(err)
+	}
+	service, err = New(root, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := service.projectSettings()
+	if len(settings.ToolLessons) != len(expected)-1 ||
+		slices.ContainsFunc(settings.ToolRecovery, func(record toolRecoveryRecord) bool { return record.Lesson.Kind == "json_object" }) {
+		t.Fatal("deleted lesson or its evidence is still in project storage")
+	}
+	third, err := service.NewChat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Send(third.ID, "Read a file after removing one lesson", "ask"); err != nil {
+		t.Fatal(err)
+	}
+	prompt = <-observed
+	if strings.Contains(prompt, "read_file: send arguments as one valid JSON object") ||
+		!strings.Contains(prompt, "read_file: pass limit as JSON type string") {
+		t.Fatalf("deletion affected the wrong lesson: %q", prompt)
+	}
 }

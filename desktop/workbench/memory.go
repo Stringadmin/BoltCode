@@ -31,13 +31,15 @@ type WorkspaceCheck struct {
 }
 
 type WorkspaceMemory struct {
-	Facts       []WorkspaceFact    `json:"facts,omitempty"`
-	Checks      []WorkspaceCheck   `json:"checks,omitempty"`
-	ToolLessons []agent.ToolLesson `json:"toolLessons,omitempty"`
-	Notes       []ConversationNote `json:"notes,omitempty"`
+	Facts         []WorkspaceFact    `json:"facts,omitempty"`
+	Checks        []WorkspaceCheck   `json:"checks,omitempty"`
+	ToolLessons   []agent.ToolLesson `json:"toolLessons,omitempty"`
+	ToolLessonIDs []string           `json:"toolLessonIds,omitempty"`
+	Notes         []ConversationNote `json:"notes,omitempty"`
 }
 
 type ConversationNote struct {
+	ID    string `json:"id,omitempty"`
 	Kind  string `json:"kind"`
 	Label string `json:"label,omitempty"`
 	Value string `json:"value"`
@@ -195,7 +197,11 @@ func (s *Service) ReadWorkspaceMemory(id string) (WorkspaceMemory, error) {
 		return WorkspaceMemory{}, err
 	}
 	memory := s.workspaceMemory(thread, workdir, false, agent.ModeBuild)
-	memory.Notes = s.conversationNotes(id)
+	memory.ToolLessons = slices.Clone(s.projectSettings().ToolLessons)
+	for _, lesson := range memory.ToolLessons {
+		memory.ToolLessonIDs = append(memory.ToolLessonIDs, toolLessonID(lesson))
+	}
+	memory.Notes = collectConversationNotes(agent.ReadProjectMemory(s.conversationMemoryPath(id)), true)
 	return memory, nil
 }
 
@@ -204,19 +210,26 @@ func (s *Service) conversationMemoryPath(id string) string {
 }
 
 func (s *Service) conversationNotes(id string) []ConversationNote {
-	mem := agent.ReadProjectMemory(s.conversationMemoryPath(id))
+	return collectConversationNotes(agent.ReadProjectMemory(s.conversationMemoryPath(id)), false)
+}
+
+func collectConversationNotes(mem *agent.ProjectMemory, editable bool) []ConversationNote {
 	var notes []ConversationNote
 	add := func(kind, label, value string) {
 		note := ConversationNote{Kind: kind, Label: limitNote(label), Value: limitNote(value)}
-		if note.Value != "" && len(notes) < 24 && !slices.Contains(notes, note) {
+		if note.Value == "" || len(notes) >= 24 {
+			return
+		}
+		if editable {
+			note.ID = memoryEntryID("note", kind, label, value)
+		}
+		if !slices.Contains(notes, note) {
 			notes = append(notes, note)
 		}
 	}
-	add("language", "", mem.Language)
-	add("framework", "", mem.Framework)
-	add("architecture", "", mem.Architecture)
-	add("build_cmd", "", mem.BuildCmd)
-	add("test_cmd", "", mem.TestCmd)
+	for _, field := range memoryNoteFields(mem) {
+		add(field.kind, "", *field.value)
+	}
 	for _, decision := range slices.Backward(mem.Decisions) {
 		add("decision", decision.Topic, decision.Choice)
 	}

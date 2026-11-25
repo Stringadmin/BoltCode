@@ -244,11 +244,12 @@ func TestConversationNotesAreVisibleAndRecalledOnLaterTurns(t *testing.T) {
 			return
 		}
 		system := request.Messages[0].Content
-		if !strings.Contains(system, "package_manager: npm (package-lock.json)") {
-			t.Error("lockfile was not used as automatic workspace evidence")
+		call := calls.Add(1)
+		if got := strings.Contains(system, "package_manager: npm (package-lock.json)"); got != (call <= 4) {
+			t.Errorf("request %d included npm lockfile evidence = %t, want %t", call, got, call <= 4)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		switch calls.Add(1) {
+		switch call {
 		case 1:
 			if strings.Contains(system, "Previous conversation notes") {
 				t.Error("empty notes should not enter a request")
@@ -264,6 +265,10 @@ func TestConversationNotesAreVisibleAndRecalledOnLaterTurns(t *testing.T) {
 				!strings.Contains(system, "Entry point fixture") || strings.Contains(system, "Unrelated file fixture") ||
 				strings.Contains(system, "obsolete fixture command") {
 				t.Error("later turn did not receive the selected historical notes")
+			}
+		case 5:
+			if strings.Contains(system, "Entry point fixture") || !strings.Contains(system, architecture) || strings.Contains(system, "note:") {
+				t.Error("deletion should remove one note from recall and leave other notes available")
 			}
 		default:
 			t.Error("unexpected model call")
@@ -324,5 +329,27 @@ func TestConversationNotesAreVisibleAndRecalledOnLaterTurns(t *testing.T) {
 	memory, err = service.ReadWorkspaceMemory(chat.ID)
 	if err != nil || len(memory.Facts) != 0 || len(memory.Notes) != 4 {
 		t.Fatalf("ambiguous lockfiles should keep notes and withhold commands: %+v, %v", memory, err)
+	}
+	index = slices.IndexFunc(memory.Notes, func(note ConversationNote) bool { return note.Label == "main.go" })
+	if index < 0 || memory.Notes[index].ID == "" {
+		t.Fatal("workspace memory did not expose a deletion ID for the file note")
+	}
+	entryID := memory.Notes[index].ID
+	if err := service.DeleteWorkspaceMemory(other.ID, entryID); err == nil {
+		t.Fatal("another conversation accepted the deletion")
+	}
+	if err := service.DeleteWorkspaceMemory(chat.ID, entryID); err != nil {
+		t.Fatal(err)
+	}
+	service, err = New(stateDir, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remaining, err := service.ReadWorkspaceMemory(chat.ID)
+	if err != nil || len(remaining.Notes) != 3 || slices.ContainsFunc(remaining.Notes, func(note ConversationNote) bool { return note.ID == entryID }) {
+		t.Fatalf("file note deletion did not survive reopening: %+v, %v", remaining.Notes, err)
+	}
+	if err := service.Send(chat.ID, "Explain main.go after deletion", "ask"); err != nil {
+		t.Fatal(err)
 	}
 }

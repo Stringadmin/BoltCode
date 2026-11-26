@@ -5,6 +5,7 @@ import {
   Check, CornerUpLeft, FileCode2, Files, FolderOpen, GitBranch, Globe, History, Info, ListOrdered, Monitor, PanelLeftClose, PanelLeftOpen, Paperclip, PencilLine, Play,
   Plus, Settings2, Shield, ShieldAlert, Square, Terminal, Trash2, X,
 } from '@lucide/vue'
+import ApprovalNotice from './ApprovalNotice.vue'
 import BrowserPanel from './BrowserPanel.vue'
 import ChatListItem from './ChatListItem.vue'
 import ChatMessages from './ChatMessages.vue'
@@ -56,6 +57,9 @@ const streaming = ref('')
 const approval = ref<Approval>()
 const browserAvailable = ref(false)
 const browserOpen = ref(false)
+const browserView = ref<'agent' | 'manual'>('manual')
+const browserRun = ref('')
+const agentBrowserReady = ref(false)
 const browserToggle = ref<HTMLButtonElement>()
 const browserWidth = ref<number>()
 const browserResizing = ref(false)
@@ -382,6 +386,8 @@ async function refresh() {
   const next = await native<State>('State')
   if (version !== fetchVersion) return
   const changedRepository = next.repository !== appState.value.repository
+  if (next.agentBrowser) agentBrowserReady.value = true
+  if (next.browserRun) browserRun.value = next.browserRun
   if (changedRepository) archivedOpen.value = false
   appState.value = next
   for (const entry of next.chats) reconcileQueue(entry)
@@ -408,6 +414,7 @@ function selectChat(id: string) {
   mode.value = chat.value?.runMode || 'build'
   followLatest.value = true
   closeReview()
+  if (id && browserRun.value === id) showAgentBrowser()
   void nextTick(jumpLatest)
 }
 
@@ -817,6 +824,7 @@ function onTurn(event: TurnEvent) {
       }
       break
     case 'finished':
+      if (browserRun.value === event.chatId) browserRun.value = ''
       flushTurnRecords()
       if (localRun.value) appState.value.running = ''
       phase.value = ''
@@ -825,6 +833,11 @@ function onTurn(event: TurnEvent) {
       resetStream()
       approval.value = undefined
       if (!localRun.value) void settleReconnectedTurn(event.chatId)
+      break
+    case 'browser_started':
+      browserRun.value = event.chatId
+      agentBrowserReady.value = true
+      if (event.chatId === selected.value) showAgentBrowser()
       break
     case 'phase':
       phase.value = phases[event.text || ''] || 'Agent 执行中'
@@ -1077,6 +1090,12 @@ function toggleBrowser() {
     closeReview()
     browserOpen.value = true
   }
+}
+
+function showAgentBrowser() {
+  closeReview()
+  browserView.value = 'agent'
+  browserOpen.value = true
 }
 
 function closeBrowser(restoreFocus = true) {
@@ -1386,15 +1405,8 @@ onUnmounted(() => {
             <Transition name="rise">
               <button v-if="!followLatest" class="action outline jump-latest" type="button" @click="jumpLatest"><ArrowDown /> 最新消息</button>
             </Transition>
-            <div v-if="currentRunning && approval" class="approval">
-              <div><strong><Globe v-if="approval.kind === 'browser'" /><Monitor v-else-if="approval.kind === 'desktop'" /><Terminal v-else />
-                {{ approval.kind === 'browser' ? '允许浏览器操作？' : approval.kind === 'desktop' ? '允许操作此窗口？' : '允许运行？' }}</strong><code>{{ approval.command }}</code></div>
-              <div class="actions">
-                <button class="action outline" @click="answerApproval(false)">拒绝</button>
-                <button class="action primary" @click="answerApproval(true)">允许</button>
-              </div>
-            </div>
-            <button v-else-if="approval && activeThread" class="action outline pending-approval" type="button" @click="selectChat(activeThread.id)">
+            <ApprovalNotice v-if="currentRunning && approval && !browserOverlay" :approval="approval" @answer="answerApproval" />
+            <button v-else-if="approval && !currentRunning && activeThread" class="action outline pending-approval" type="button" @click="selectChat(activeThread.id)">
               <Terminal /> {{ activeThread.title }} · 等待操作确认 <ArrowUpRight />
             </button>
             <section v-if="waitingMessages.length && !chat?.archived && !chat?.merged" class="message-queue" aria-label="待发送消息">
@@ -1455,7 +1467,7 @@ onUnmounted(() => {
                 <button class="mention-toggle" type="button" aria-label="引用工作区文件" title="引用工作区文件 · @"
                   :aria-expanded="fileMentions?.open || false" :disabled="!appState.repository || initializing || references.length >= 6"
                   @click="insertReferenceTrigger"><AtSign /></button>
-                <button class="mention-toggle" type="button" aria-label="浏览器与桌面" title="浏览器与桌面"
+                <button v-if="browserAvailable" class="mention-toggle" type="button" aria-label="授权 Agent 使用浏览器与桌面" title="授权 Agent 使用浏览器与桌面"
                   :disabled="controlsBusy" @click="openDesktopTools"><Monitor /></button>
                 <button class="mention-toggle" type="button" aria-label="添加附件" title="添加图片、文档、表格或视频"
                   :disabled="picking || composerBlocked || attachments.length >= 4" @click="addAttachments"><Paperclip /></button>
@@ -1517,7 +1529,10 @@ onUnmounted(() => {
         </Transition>
         <PaneDivider v-if="reviewSplit" v-model="reviewWidth" panel-id="changes-drawer" label="调整改动审查宽度"
           :min-width="320" :remaining-width="320" @resizing="reviewResizing = $event" @save="savePaneWidth('review-width', reviewWidth)" />
-        <BrowserPanel v-if="browserAvailable" :open="browserOpen" @close="closeBrowser()" />
+        <BrowserPanel v-if="browserAvailable" v-model:scope="browserView" :open="browserOpen" :agent-ready="agentBrowserReady"
+          :agent-run="browserRun" :can-stop="browserOverlay && !!running && !stopped" @close="closeBrowser()" @stop="stop">
+          <ApprovalNotice v-if="browserOverlay && approval && currentRunning" :approval="approval" @answer="answerApproval" />
+        </BrowserPanel>
         <PaneDivider v-if="browserOpen" v-model="browserWidth" class="browser-divider" panel-id="browser-drawer" label="调整浏览器宽度"
           :min-width="325" :remaining-width="browserOverlay ? 24 : 320" @resizing="browserResizing = $event" @save="savePaneWidth('browser-width', browserWidth)" />
       </div>

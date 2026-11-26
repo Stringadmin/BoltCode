@@ -71,15 +71,18 @@ namespace BoltCode.Automation
     internal sealed class Host
     {
         private readonly string profile;
+        private readonly int ownerPID;
         private readonly DesktopSurface desktop;
         private readonly DockedBrowser dock;
-        private BrowserForm browser;
+        private DockedBrowser agentBrowser;
+        private string agentChat = "";
 
         public Host(string profile, int ownerPID)
         {
             this.profile = profile;
             desktop = new DesktopSurface(ownerPID);
-            dock = new DockedBrowser(profile, ownerPID);
+            dock = new DockedBrowser(Path.Combine(profile, "manual"), ownerPID);
+            this.ownerPID = ownerPID;
         }
 
         public static string Get(Dictionary<string, string> input, string key) => input.TryGetValue(key, out string value) ? value ?? "" : "";
@@ -87,7 +90,14 @@ namespace BoltCode.Automation
         public async Task<object> Call(Dictionary<string, string> input)
         {
             string op = Get(input, "op");
-            if (op.StartsWith("dock_", StringComparison.Ordinal)) return await dock.Call(op, input);
+            if (op.StartsWith("dock_", StringComparison.Ordinal))
+            {
+                bool agentView = Get(input, "scope") == "agent";
+                var selected = agentView ? agentBrowser : dock;
+                if (op == "dock_layout") (agentView ? dock : agentBrowser)?.Hide();
+                if (selected == null) throw new InvalidOperationException("Agent 尚未打开浏览器");
+                return await selected.Call(op, input);
+            }
             switch (op)
             {
                 case "desktop_windows":
@@ -95,19 +105,24 @@ namespace BoltCode.Automation
                 case "desktop_click":
                 case "desktop_type":
                     return await Task.Run(() => desktop.Call(op, input));
-                case "browser_show":
+                case "browser_begin":
+                    string chat = Get(input, "scope");
+                    if (agentBrowser == null || agentChat != chat)
+                    {
+                        agentBrowser?.Dispose();
+                        agentBrowser = new DockedBrowser(Path.Combine(profile, "agent-" + Guid.NewGuid().ToString("N")), ownerPID);
+                        agentChat = chat;
+                    }
+                    return await agentBrowser.Begin(Get(input, "target"));
                 case "browser_navigate":
-                    if (browser == null || browser.IsDisposed) browser = new BrowserForm(profile);
-                    browser.Show();
-                    browser.Activate();
-                    await browser.Ready();
-                    if (op == "browser_show") return new { opened = true };
-                    return await browser.Navigate(Get(input, "url"));
+                case "browser_status":
+                case "browser_pause":
+                case "browser_resume":
                 case "browser_read":
                 case "browser_click":
                 case "browser_type":
-                    if (browser == null || browser.IsDisposed) throw new InvalidOperationException("请先打开 BoltCode 浏览器");
-                    return await browser.Call(op, input);
+                    if (agentBrowser == null) throw new InvalidOperationException("Agent 浏览器已关闭，请重新启动本轮任务");
+                    return await agentBrowser.Call(op, input);
                 default:
                     throw new InvalidOperationException("未知的桌面操作");
             }
@@ -116,7 +131,7 @@ namespace BoltCode.Automation
         public void Close()
         {
             dock.Dispose();
-            if (browser != null && !browser.IsDisposed) browser.Dispose();
+            agentBrowser?.Dispose();
         }
     }
 

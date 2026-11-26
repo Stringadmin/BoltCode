@@ -97,6 +97,8 @@ type State struct {
 	Name               string         `json:"name"`
 	Chats              []Chat         `json:"chats"`
 	Running            string         `json:"running"`
+	BrowserRun         string         `json:"browserRun,omitempty"`
+	AgentBrowser       bool           `json:"agentBrowser,omitempty"`
 	Checking           string         `json:"checking"`
 	BackgroundChecking bool           `json:"backgroundChecking"`
 	CheckRunID         string         `json:"checkRunId"`
@@ -135,11 +137,15 @@ type Event struct {
 }
 
 type execution struct {
-	id       string
-	cancel   context.CancelFunc
-	done     chan struct{}
-	prompt   *Confirmation
-	decision chan bool
+	id             string
+	cancel         context.CancelFunc
+	done           chan struct{}
+	prompt         *Confirmation
+	decision       chan bool
+	browserMu      sync.Mutex
+	browserStarted bool
+	browserEnded   bool
+	browserResume  chan struct{}
 }
 
 type Service struct {
@@ -158,6 +164,8 @@ type Service struct {
 	toolMemory        toolMemoryPolicy
 	desktopHost       DesktopHost
 	desktopAccess     map[string]DesktopAccess
+	browserRun        string
+	agentBrowser      bool
 }
 
 func New(root string, chooseFolder func() (string, error), emit func(Event)) (*Service, error) {
@@ -233,6 +241,7 @@ func (s *Service) State() State {
 		state.Running = s.active.id
 		state.Approval = s.active.prompt
 	}
+	state.BrowserRun, state.AgentBrowser = s.browserRun, s.agentBrowser
 	if s.checking != nil {
 		state.Checking = s.checking.chatID
 		state.BackgroundChecking = s.checking.background
@@ -565,7 +574,7 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 		TurnMedia:          media,
 	}
 	engine.ConfirmFn = func(command string) bool { return s.confirm(ctx, run, command) }
-	engine.DesktopTools = s.desktopTools(id, func(kind, description string) bool {
+	engine.DesktopTools = s.desktopTools(run, func(kind, description string) bool {
 		return s.confirmAction(ctx, run, kind, description)
 	})
 	engine.EventFn = func(event agent.Event) { s.onAgentEvent(run, event, config.APIKey) }
@@ -581,6 +590,7 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 
 	s.publish(Event{ChatID: id, Kind: "started", QueueID: queueID, ProjectRules: ruleSources, WorkspaceMemory: memory})
 	runErr := engine.RunTurn(ctx, modelPrompt)
+	s.finishBrowser(run)
 	s.mu.Lock()
 	// New conversations may have reallocated the backing slice during streaming.
 	thread, _ = s.chat(id)

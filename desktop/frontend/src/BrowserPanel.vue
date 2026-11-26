@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ArrowLeft, ArrowRight, Globe, RotateCw, Square, X } from '@lucide/vue'
-import { browserNative } from './native'
+import { browserNative, native } from './native'
 
 interface BrowserState {
   url: string
@@ -9,10 +9,12 @@ interface BrowserState {
   forward: boolean
   loading: boolean
   error: string
+  agentControl: boolean
 }
 
-const props = defineProps<{ open: boolean }>()
-const emit = defineEmits<{ close: [] }>()
+const props = defineProps<{ open: boolean; agentReady: boolean; agentRun: string; canStop: boolean }>()
+const scope = defineModel<'manual' | 'agent'>('scope', { required: true })
+const emit = defineEmits<{ close: []; stop: [] }>()
 const address = ref<HTMLInputElement>()
 const viewport = ref<HTMLElement>()
 const state = ref<BrowserState>()
@@ -20,6 +22,7 @@ const draft = ref('')
 const problem = ref('')
 const ready = ref(false)
 const actionPending = ref(false)
+const controlled = computed(() => scope.value === 'agent' && !!props.agentRun && state.value?.agentControl !== false)
 let edited = false
 let attached = false
 let syncing = false
@@ -53,10 +56,13 @@ async function sync() {
   const y = rect ? Math.ceil(rect.top * scale) : 0
   const width = rect ? Math.max(0, Math.floor(rect.right * scale) - x) : 0
   const height = rect ? Math.max(0, Math.floor(rect.bottom * scale) - y) : 0
+  const view = scope.value
   syncing = true
   try {
-    update(await browserNative<BrowserState>('Layout', x, y, width, height))
+    const next = await browserNative<BrowserState>('Layout', x, y, width, height, view)
     attached = Boolean(width && height)
+    if (view !== scope.value) return
+    update(next)
     if (attached && !ready.value) problem.value = ''
     if (attached) ready.value = true
     if (attached && props.open && firstOpen) {
@@ -64,6 +70,7 @@ async function sync() {
       if (document.activeElement === document.body) focusAddress()
     }
   } catch (cause) {
+    if (view !== scope.value) return
     ready.value = false
     problem.value = cause instanceof Error ? cause.message : String(cause)
   } finally {
@@ -76,10 +83,26 @@ async function sync() {
 }
 
 async function run(method: 'Navigate' | 'Move', value: string) {
-  if (!ready.value || actionPending.value) return
+  if (!ready.value || actionPending.value || controlled.value) return
+  const view = scope.value
   actionPending.value = true
   problem.value = ''
-  try { update(await browserNative<BrowserState>(method, value)) }
+  try {
+    const next = await browserNative<BrowserState>(method, value, view)
+    if (view === scope.value) update(next)
+  }
+  catch (cause) { problem.value = cause instanceof Error ? cause.message : String(cause) }
+  finally {
+    actionPending.value = false
+    void sync()
+  }
+}
+
+async function changeControl() {
+  if (!props.agentRun || actionPending.value || !ready.value) return
+  actionPending.value = true
+  problem.value = ''
+  try { await native('SetBrowserTakeover', props.agentRun, controlled.value) }
   catch (cause) { problem.value = cause instanceof Error ? cause.message : String(cause) }
   finally {
     actionPending.value = false
@@ -101,8 +124,17 @@ watch(() => props.open, (open) => {
   clearInterval(poll)
   if (open) {
     poll = setInterval(sync, 350)
-    void nextTick(() => { if (props.open) focusAddress() })
+    void nextTick(() => { if (props.open && !controlled.value) focusAddress() })
   }
+  void sync()
+}, { flush: 'post' })
+
+watch(scope, () => {
+  edited = false
+  state.value = undefined
+  draft.value = ''
+  problem.value = ''
+  ready.value = false
   void sync()
 }, { flush: 'post' })
 
@@ -129,18 +161,26 @@ onUnmounted(() => {
 <template>
   <aside v-show="open" id="browser-drawer" class="browser-panel" aria-label="内置浏览器">
     <header class="browser-heading">
-      <div><Globe /><strong>浏览器</strong></div>
-      <button class="quiet-icon" type="button" title="收起浏览器" aria-label="收起浏览器" @click="emit('close')"><X /></button>
+      <div><Globe /><strong>{{ scope === 'agent' ? 'Agent 浏览器' : '浏览器' }}</strong></div>
+      <div class="browser-session-actions">
+        <button v-if="agentReady" class="action outline" type="button" :disabled="actionPending"
+          @click="scope = scope === 'manual' ? 'agent' : 'manual'">{{ scope === 'manual' ? '查看 Agent' : '手动浏览' }}</button>
+        <button v-if="scope === 'agent' && agentRun" class="action outline" type="button" :disabled="!ready || actionPending"
+          @click="changeControl">{{ controlled ? '接管' : '交回 Agent' }}</button>
+        <button v-if="canStop" class="quiet-icon" type="button" title="停止任务" aria-label="停止任务" @click="emit('stop')"><Square /></button>
+        <button class="quiet-icon" type="button" title="收起浏览器" aria-label="收起浏览器" @click="emit('close')"><X /></button>
+      </div>
     </header>
     <form class="browser-toolbar" @submit.prevent="navigate">
-      <button class="quiet-icon" type="button" aria-label="后退" title="后退" :disabled="!ready || actionPending || !state?.back" @click="run('Move', 'back')"><ArrowLeft /></button>
-      <button class="quiet-icon" type="button" aria-label="前进" title="前进" :disabled="!ready || actionPending || !state?.forward" @click="run('Move', 'forward')"><ArrowRight /></button>
+      <button class="quiet-icon" type="button" aria-label="后退" title="后退" :disabled="!ready || controlled || actionPending || !state?.back" @click="run('Move', 'back')"><ArrowLeft /></button>
+      <button class="quiet-icon" type="button" aria-label="前进" title="前进" :disabled="!ready || controlled || actionPending || !state?.forward" @click="run('Move', 'forward')"><ArrowRight /></button>
       <button class="quiet-icon" type="button" :aria-label="state?.loading ? '停止加载' : '刷新'" :title="state?.loading ? '停止加载' : '刷新'"
-        :disabled="!ready || actionPending || (!state?.url && !state?.loading)" @click="run('Move', state?.loading ? 'stop' : 'reload')"><Square v-if="state?.loading" /><RotateCw v-else /></button>
+        :disabled="!ready || controlled || actionPending || (!state?.url && !state?.loading)" @click="run('Move', state?.loading ? 'stop' : 'reload')"><Square v-if="state?.loading" /><RotateCw v-else /></button>
       <input ref="address" v-model="draft" type="text" inputmode="url" autocomplete="off" spellcheck="false" aria-label="网址"
-        placeholder="输入网址" @input="edited = true" />
-      <button class="quiet-icon browser-go" type="submit" aria-label="打开网页" title="打开网页" :disabled="!ready || actionPending || !draft.trim()"><ArrowRight /></button>
+        placeholder="输入网址" :readonly="controlled" @input="edited = true" />
+      <button class="quiet-icon browser-go" type="submit" aria-label="打开网页" title="打开网页" :disabled="!ready || controlled || actionPending || !draft.trim()"><ArrowRight /></button>
     </form>
+    <slot />
     <p v-if="problem || state?.error" class="browser-problem" role="alert">{{ problem || state?.error }}</p>
     <div ref="viewport" class="browser-viewport" :aria-busy="state?.loading || (!ready && !problem)">
       <div v-if="!state?.url" class="browser-empty">

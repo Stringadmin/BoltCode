@@ -83,6 +83,8 @@ export interface State {
   name: string
   chats: Chat[]
   running: string
+  browserRun?: string
+  agentBrowser?: boolean
   checking: string
   backgroundChecking: boolean
   checkRunId: string
@@ -196,7 +198,7 @@ export interface TurnEvent {
   queueId?: string
   chatId: string
   kind: 'started' | 'finished' | 'phase' | 'text_delta' | 'text_reset' | 'text' | 'tool_started' | 'tool_finished' | 'confirm' | 'confirmed' |
-    'checks_started' | 'checks_finished'
+    'checks_started' | 'checks_finished' | 'browser_started'
   text?: string
   detail?: string
   failed?: boolean

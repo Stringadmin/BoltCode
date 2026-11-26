@@ -292,6 +292,9 @@ h1 { font-size: 16px; font-weight: 680; overflow: hidden; text-overflow: ellipsi
 .browser-heading { min-height: 41px; justify-content: space-between; }
 .browser-heading > div { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .browser-heading > div svg { width: 15px; height: 15px; color: var(--muted); }
+.browser-heading .browser-session-actions { gap: 5px; }
+.browser-session-actions .action { padding: 3px 7px; font-size: 12px; }
+.browser-panel > .approval { flex: none; margin: 7px 10px; }
 .browser-toolbar { padding-block-end: 8px; border-block-end: 1px solid var(--line); }
 .browser-toolbar input {
   flex: 1; min-width: 0; height: 30px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px;

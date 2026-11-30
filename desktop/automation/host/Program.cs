@@ -75,6 +75,7 @@ namespace BoltCode.Automation
         private readonly DesktopSurface desktop;
         private readonly DockedBrowser dock;
         private DockedBrowser agentBrowser;
+        private BrowserVerifier verifier;
         private string agentChat = "";
 
         public Host(string profile, int ownerPID)
@@ -105,6 +106,9 @@ namespace BoltCode.Automation
                 case "desktop_click":
                 case "desktop_type":
                     return await Task.Run(() => desktop.Call(op, input));
+                case "browser_verify":
+                    if (verifier == null) verifier = new BrowserVerifier(Path.Combine(profile, "verification"));
+                    return await verifier.Run(Get(input, "url"), Get(input, "value"));
                 case "browser_begin":
                     string chat = Get(input, "scope");
                     if (agentBrowser == null || agentChat != chat)

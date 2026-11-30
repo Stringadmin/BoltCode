@@ -76,7 +76,7 @@ func main() {
 		return uintptr(window.NativeWindow())
 	})
 	if browserDock.Available() {
-		workbench.ConfigureDesktop(service, automation.DesktopBridge{Dock: browserDock})
+		workbench.ConfigureDesktop(service, automation.DesktopBridge{Dock: browserDock, Verifier: automation.New(hostAssets)})
 	}
 	workbench.ConfigureAttachmentPicker(service, func() ([]string, error) {
 		paths, err := app.Dialog.OpenFile().SetTitle("添加附件").CanChooseFiles(true).

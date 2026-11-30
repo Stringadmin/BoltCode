@@ -53,14 +53,15 @@ type Verification struct {
 }
 
 type verificationRun struct {
-	id         string
-	review     *snapshot
-	chatID     string
-	checkID    string
-	repairTurn string
-	background bool
-	cancel     context.CancelFunc
-	done       chan struct{}
+	id           string
+	review       *snapshot
+	chatID       string
+	checkID      string
+	repairTurn   string
+	background   bool
+	browserCheck bool
+	cancel       context.CancelFunc
+	done         chan struct{}
 }
 
 func (s *Service) foregroundChecking() bool {
@@ -91,7 +92,7 @@ func (s *Service) verification(thread *storedChat, review, current *snapshot) Ve
 		projection.Changed = review.checkSnapshot() != current.checkSnapshot()
 	}
 	run := s.checking
-	projection.Running = run != nil && run.chatID == thread.ID && run.repairTurn == ""
+	projection.Running = run != nil && run.chatID == thread.ID && run.repairTurn == "" && !run.browserCheck
 	projection.Background = projection.Running && run.background
 	if projection.Background && current != nil && run.review.checkSnapshot() != current.checkSnapshot() {
 		projection.Changed = true

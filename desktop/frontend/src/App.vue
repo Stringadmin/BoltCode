@@ -839,6 +839,16 @@ function onTurn(event: TurnEvent) {
       agentBrowserReady.value = true
       if (event.chatId === selected.value) showAgentBrowser()
       break
+    case 'browser_check': {
+      const check = event.browserCheck
+      if (!check) break
+      flushTurnRecords()
+      const messages = entry.messages ??= []
+      const index = messages.findIndex(message => message.browserCheck?.id === check.id)
+      if (index >= 0) messages[index]!.browserCheck = check
+      else messages.push({ role: 'browser_check', text: '', browserCheck: check })
+      break
+    }
     case 'phase':
       phase.value = phases[event.text || ''] || 'Agent 执行中'
       break
@@ -1385,8 +1395,9 @@ onUnmounted(() => {
                 <button v-if="!appState.repository" class="action primary" :disabled="choosing" @click="chooseRepository()"><FolderOpen /> 打开文件夹</button>
                 <button v-else-if="!appState.model.ready" class="action primary" @click="openSettings('models')"><Settings2 /> 配置模型</button>
               </div>
-              <ChatMessages v-else :key="chat?.id || ''" :messages="chat?.messages || []" :running="currentRunning" :streaming="currentRunning ? streaming : ''"
-                :can-undo="!running && !appState.checking && !chat?.merged && !chat?.archived" @undo="previewUndo" @review="openReview" />
+              <ChatMessages v-else :key="chat?.id || ''" :chat-id="chat?.id || ''" :messages="chat?.messages || []" :running="currentRunning"
+                :streaming="currentRunning ? streaming : ''" :can-replay="!controlsBusy && !chat?.archived"
+                :can-undo="!running && !appState.checking && !chat?.merged && !chat?.archived" @undo="previewUndo" @review="openReview" @error="report" />
               <p v-if="currentRunning && phase && !streaming && !approval" class="thinking" role="status">
                 <span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>{{ phase }}</span>
               </p>

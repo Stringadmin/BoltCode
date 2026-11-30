@@ -1,6 +1,7 @@
 export interface Message {
-  role: 'user' | 'assistant' | 'tool' | 'error'
+  role: 'user' | 'assistant' | 'tool' | 'error' | 'browser_check'
   text: string
+  browserCheck?: BrowserCheck
   queueId?: string
   continuation?: boolean
   detail?: string
@@ -16,6 +17,21 @@ export interface Message {
   undoable?: boolean
   undone?: boolean
   turnResult?: { files: number; folder?: boolean; skipped?: number; status: string; passed: number; failed: number; pending: number }
+}
+
+export interface BrowserCheckResult {
+  status: 'passed' | 'failed' | 'error'
+  steps: { status: 'passed' | 'failed' | 'error'; detail?: string }[]
+  error?: string
+  at: string
+}
+
+export interface BrowserCheck {
+  id: string
+  url: string
+  steps: { action: 'fill' | 'click' | 'reload' | 'assert_value' | 'assert_text'; selector?: string; value?: string }[]
+  first: BrowserCheckResult
+  latest?: BrowserCheckResult
 }
 
 export interface Chat {
@@ -34,7 +50,7 @@ export interface Chat {
 export interface Approval {
   id: string
   command: string
-  kind?: 'browser' | 'browser_access' | 'desktop'
+  kind?: 'browser' | 'browser_access' | 'browser_verify' | 'desktop'
 }
 
 export interface DesktopWindow { id: string; title: string }
@@ -199,7 +215,8 @@ export interface TurnEvent {
   queueId?: string
   chatId: string
   kind: 'started' | 'finished' | 'phase' | 'text_delta' | 'text_reset' | 'text' | 'tool_started' | 'tool_finished' | 'confirm' | 'confirmed' |
-    'checks_started' | 'checks_finished' | 'browser_started'
+    'checks_started' | 'checks_finished' | 'browser_started' | 'browser_check'
+  browserCheck?: BrowserCheck
   text?: string
   detail?: string
   failed?: boolean

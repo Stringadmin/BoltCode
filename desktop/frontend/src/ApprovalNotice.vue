@@ -10,6 +10,7 @@ const browserAccess = computed(() => props.approval.kind === 'browser_access')
 const title = computed(() => {
   switch (props.approval.kind) {
     case 'browser_access': return '允许 Agent 本轮使用浏览器？'
+    case 'browser_verify': return '运行本地网页验收？'
     case 'browser': return '允许浏览器操作？'
     case 'desktop': return '允许操作此窗口？'
     default: return '允许运行？'
@@ -19,7 +20,7 @@ const title = computed(() => {
 
 <template>
   <div class="approval">
-    <div><strong><Globe v-if="browserAccess || approval.kind === 'browser'" /><Monitor v-else-if="approval.kind === 'desktop'" /><Terminal v-else />
+    <div><strong><Globe v-if="browserAccess || approval.kind === 'browser' || approval.kind === 'browser_verify'" /><Monitor v-else-if="approval.kind === 'desktop'" /><Terminal v-else />
       {{ title }}</strong><code>{{ approval.command }}</code></div>
     <div class="actions">
       <button class="action outline" type="button" @click="emit('answer', false)">拒绝</button>

@@ -12,7 +12,7 @@ namespace BoltCode.Automation
                 (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
         }
 
-        public static void Configure(CoreWebView2 core, Action downloadBlocked)
+        public static void Configure(CoreWebView2 core, Action downloadBlocked, bool openUserPopups = true)
         {
             core.Settings.AreHostObjectsAllowed = false;
             core.Settings.IsWebMessageEnabled = false;
@@ -25,7 +25,7 @@ namespace BoltCode.Automation
             core.NewWindowRequested += (sender, args) =>
             {
                 args.Handled = true;
-                if (args.IsUserInitiated && CanBrowse(args.Uri)) core.Navigate(args.Uri);
+                if (openUserPopups && args.IsUserInitiated && CanBrowse(args.Uri)) core.Navigate(args.Uri);
             };
             core.PermissionRequested += (sender, args) => args.State = CoreWebView2PermissionState.Deny;
             core.LaunchingExternalUriScheme += (sender, args) => args.Cancel = true;

@@ -14,6 +14,7 @@
     <Reference Include="UIAutomationClient" />
     <Reference Include="UIAutomationTypes" />
     <EmbeddedResource Include="BrowserActions.js" LogicalName="BrowserActions.js" />
+    <EmbeddedResource Include="BrowserCheckSteps.js" LogicalName="BrowserCheckSteps.js" />
   </ItemGroup>
   <Target Name="CopyWebView2Notices" AfterTargets="Build">
     <Copy SourceFiles="$(PkgMicrosoft_Web_WebView2)/LICENSE.txt;$(PkgMicrosoft_Web_WebView2)/NOTICE.txt"

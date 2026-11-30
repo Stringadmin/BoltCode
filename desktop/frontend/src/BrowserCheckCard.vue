@@ -1,0 +1,67 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { ClipboardCheck, RotateCcw } from '@lucide/vue'
+import { native, type BrowserCheck } from './native'
+
+const props = defineProps<{ check: BrowserCheck; chatId: string; disabled: boolean }>()
+const emit = defineEmits<{ error: [cause: unknown] }>()
+const running = ref(false)
+const statusLabels = { passed: '通过', failed: '未通过', error: '执行异常' }
+const actionLabels = { open: '打开页面', fill: '填写', click: '点击', reload: '刷新', assert_value: '检查输入值', assert_text: '检查页面文字' }
+const tone = { passed: 'success', failed: 'failure', error: 'failure' }
+const results = computed(() => {
+  const checks = [{ label: '首次', result: props.check.first }]
+  if (props.check.latest) checks.push({ label: '最近复跑', result: props.check.latest })
+  return checks
+})
+const steps = computed(() => [{ action: 'open' as const, selector: '', value: '' }, ...props.check.steps])
+
+async function rerun() {
+  if (props.disabled || running.value) return
+  running.value = true
+  try {
+    await native('RerunBrowserCheck', props.chatId, props.check.id)
+  } catch (cause) {
+    emit('error', cause)
+  } finally {
+    running.value = false
+  }
+}
+</script>
+
+<template>
+  <section class="turn-result browser-check" aria-label="网页验收">
+    <div class="turn-result-heading">
+      <ClipboardCheck /><strong>网页验收</strong>
+      <span v-for="{ label, result } in results" :key="label" :class="tone[result.status]" :data-status="result.status">
+        {{ label }}{{ statusLabels[result.status] }}
+      </span>
+      <button class="action outline" type="button" :disabled="disabled || running" @click="rerun">
+        <RotateCcw /> {{ running ? '复跑中…' : '复跑' }}
+      </button>
+    </div>
+    <span class="browser-check-url">{{ check.url }}</span>
+    <details class="browser-check-details">
+      <summary>步骤与结果</summary>
+      <section v-for="{ label, result } in results" :key="label">
+        <strong>{{ label }}</strong>
+        <p v-if="result.error" class="failure">{{ result.error }}</p>
+        <ol>
+          <li v-for="(step, index) in steps" :key="index">
+            <span :class="result.steps?.[index] ? tone[result.steps[index]!.status] : 'muted'">
+              {{ result.steps?.[index] ? statusLabels[result.steps[index]!.status] : '未执行' }}
+            </span>
+            <span>{{ actionLabels[step.action] }}</span>
+            <code v-if="step.selector">{{ step.selector }}</code>
+            <span v-if="step.action.startsWith('assert_')">预期 <code>{{ JSON.stringify(step.value ?? '') }}</code></span>
+            <span v-else-if="step.action === 'fill'">输入 <code>{{ JSON.stringify(step.value ?? '') }}</code></span>
+            <span v-if="step.action.startsWith('assert_') && result.steps?.[index] && result.steps[index]!.status !== 'error'">
+              实际 <code>{{ JSON.stringify(result.steps[index]!.detail ?? '') }}</code>
+            </span>
+            <span v-else-if="result.steps?.[index]?.detail">{{ result.steps[index]!.detail }}</span>
+          </li>
+        </ol>
+      </section>
+    </details>
+  </section>
+</template>

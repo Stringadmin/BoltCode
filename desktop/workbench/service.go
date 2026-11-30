@@ -23,6 +23,7 @@ import (
 )
 
 type Message struct {
+	BrowserCheck    *BrowserCheck    `json:"browserCheck,omitempty"`
 	Role            string           `json:"role"`
 	Text            string           `json:"text"`
 	QueueID         string           `json:"queueId,omitempty"`
@@ -121,6 +122,7 @@ type Confirmation struct {
 }
 
 type Event struct {
+	BrowserCheck    *BrowserCheck    `json:"browserCheck,omitempty"`
 	ChatID          string           `json:"chatId"`
 	Kind            string           `json:"kind"`
 	QueueID         string           `json:"queueId,omitempty"`

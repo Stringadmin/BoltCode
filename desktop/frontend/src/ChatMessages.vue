@@ -2,13 +2,14 @@
 import { computed } from 'vue'
 import { ChevronDown, CircleCheck, FileCode2, FileText, Files, History, Paperclip, RotateCcw } from '@lucide/vue'
 import CopyButton from './CopyButton.vue'
+import BrowserCheckCard from './BrowserCheckCard.vue'
 import MarkdownMessage from './MarkdownMessage.vue'
 import TurnActivity from './TurnActivity.vue'
 import WorkspaceMemoryList from './WorkspaceMemoryList.vue'
-import type { Message } from './native'
+import type { BrowserCheck, Message } from './native'
 
-const props = defineProps<{ messages: Message[]; running: boolean; streaming: string; canUndo: boolean }>()
-const emit = defineEmits<{ undo: [turnId: string]; review: [event: MouseEvent] }>()
+const props = defineProps<{ chatId: string; messages: Message[]; running: boolean; streaming: string; canUndo: boolean; canReplay: boolean }>()
+const emit = defineEmits<{ undo: [turnId: string]; review: [event: MouseEvent]; error: [cause: unknown] }>()
 
 const turns = computed(() => {
   const history: { key: number; user?: Message; records: Message[] }[] = []
@@ -27,8 +28,10 @@ const turns = computed(() => {
     const steps: Message[] = []
     const replies: string[] = []
     const errors: Message[] = []
+    const browserChecks: BrowserCheck[] = []
     for (const [index, message] of records.entries()) {
-      if (message.role === 'error') errors.push(message)
+      if (message.browserCheck) browserChecks.push(message.browserCheck)
+      else if (message.role === 'error') errors.push(message)
       else if (message.role === 'tool') steps.push(message)
       else if (message.text.trim()) {
         if (message.progress || index < lastTool) steps.push(message)
@@ -37,8 +40,8 @@ const turns = computed(() => {
     }
     const showUndo = user?.undoable && user.turnId && props.canUndo
     const showUserDetails = user && (!user.continuation || user.projectRules?.length || user.workspaceMemory || user.undone || showUndo)
-    return { key, user, steps, reply: replies.join('\n\n'), errors, showUndo, showUserDetails, latest: index === history.length - 1 }
-  }).filter(turn => !turn.user?.continuation || turn.showUserDetails || turn.steps.length || turn.reply || turn.errors.length)
+    return { key, user, steps, reply: replies.join('\n\n'), errors, browserChecks, showUndo, showUserDetails, latest: index === history.length - 1 }
+  }).filter(turn => !turn.user?.continuation || turn.showUserDetails || turn.steps.length || turn.reply || turn.errors.length || turn.browserChecks.length)
 })
 
 </script>
@@ -80,6 +83,8 @@ const turns = computed(() => {
         </div>
       </div>
       <p v-for="(error, errorIndex) in turn.errors" :key="errorIndex" class="failure message-error" role="status">{{ error.text }}</p>
+      <BrowserCheckCard v-for="check in turn.browserChecks" :key="check.id" :check="check" :chat-id="chatId"
+        :disabled="!canReplay" @error="emit('error', $event)" />
       <section v-if="turn.user?.turnResult" class="turn-result" aria-label="本轮结果">
         <div class="turn-result-heading"><Files /><strong>{{ turn.user.turnResult.status === 'done' ? '构建完成' : turn.user.turnResult.status === 'failed' ? '构建失败' : '构建已停止' }}</strong>
           <span>{{ turn.user.turnResult.folder ? '文件工具记录' : '改动' }} {{ turn.user.turnResult.files }} 个文件</span></div>

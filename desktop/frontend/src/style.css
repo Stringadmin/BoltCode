@@ -688,7 +688,7 @@ button.undo-trigger:hover { color: var(--active); background: var(--tint); }
 .resolved button { margin-left: auto; color: var(--ink); }
 .approval { border-color: var(--active); }
 .approval strong { display: inline-flex; align-items: center; gap: 6px; }
-.approval code { display: block; white-space: pre-wrap; margin-top: 3px; }
+.approval code { display: block; white-space: pre-wrap; margin-top: 3px; max-height: 18dvh; overflow: auto; }
 .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; margin-left: auto; }
 
 .toast-layer {
@@ -914,6 +914,17 @@ button.undo-trigger:hover { color: var(--active); background: var(--tint); }
 .turn-result-heading, .turn-result-checks { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
 .turn-result-heading > span, .turn-result-checks { color: var(--muted); }
 .turn-result .action { min-height: 28px; padding: 2px 7px; font-size: 12px; }
+.browser-check .turn-result-heading button { margin-inline-start: auto; }
+.browser-check .turn-result-heading .success { color: var(--green); }
+.browser-check .turn-result-heading .failure { color: var(--rose); }
+.browser-check-url, .browser-check-details { overflow-wrap: anywhere; font-size: 12px; }
+.browser-check-url { color: var(--muted); }
+.browser-check-details summary { cursor: pointer; color: var(--muted); }
+.browser-check-details section { margin-top: 7px; }
+.browser-check-details ol { padding-inline-start: 22px; margin: 4px 0; }
+.browser-check-details li { margin-bottom: 3px; }
+.browser-check-details li > * { margin-inline-end: 6px; }
+.browser-check-details code { white-space: pre-wrap; }
 .folder-undo { width: min(calc(100% - 24px), 680px); }
 .folder-undo-files input[type="checkbox"] { margin: 0; min-height: auto; width: auto; accent-color: var(--active); }
 .folder-undo-path { text-align: left; font-family: var(--code-font); overflow-wrap: anywhere; }

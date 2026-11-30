@@ -78,9 +78,18 @@ func (d *BrowserDock) call(ctx context.Context, request workbench.DesktopRequest
 
 // Attach the Agent's browser even when the front-end panel is closed. Polling
 // leaves the host free to process layout while the page is loading.
-type DesktopBridge struct{ Dock *BrowserDock }
+type DesktopBridge struct {
+	Dock     *BrowserDock
+	Verifier *Client
+}
 
 func (b DesktopBridge) Call(ctx context.Context, request workbench.DesktopRequest) (json.RawMessage, error) {
+	if request.Operation == "browser_verify" {
+		if b.Verifier == nil {
+			return nil, errors.New("验收浏览器不可用")
+		}
+		return b.Verifier.Call(ctx, request)
+	}
 	d := b.Dock
 	if request.Operation == "browser_begin" {
 		request.Target = strconv.FormatUint(uint64(d.parent()), 10)
@@ -120,5 +129,8 @@ func (b DesktopBridge) Close() {
 	d := b.Dock
 	if d.host != nil {
 		d.host.Close()
+	}
+	if b.Verifier != nil {
+		b.Verifier.Close()
 	}
 }

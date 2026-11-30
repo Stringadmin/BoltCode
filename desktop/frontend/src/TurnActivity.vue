@@ -26,7 +26,7 @@ const activityNames: Record<string, string> = {
   delete_file: '删除文件', rename_file: '重命名文件', run_command: '执行命令',
   get_diagnostics: '运行诊断', git_diff: '查看差异', git_status: '查看 Git 状态',
   git_commit: '提交改动', todo_write: '更新计划', update_memory: '更新项目记忆',
-  web_fetch: '读取网页', browser_navigate: '打开网页', browser_read: '查看浏览器', browser_click: '点击网页', browser_type: '填写网页',
+  web_fetch: '读取网页', browser_navigate: '打开网页', browser_read: '查看浏览器', browser_click: '点击网页', browser_type: '填写网页', browser_verify: '网页验收',
   desktop_read: '查看窗口', desktop_click: '点击窗口控件', desktop_type: '填写窗口控件',
 }
 

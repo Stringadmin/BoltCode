@@ -35,15 +35,23 @@ type DesktopWindow struct {
 	Title string `json:"title"`
 }
 
+type BrowserPermission string
+
+const (
+	browserAsk   BrowserPermission = "ask"
+	browserAllow BrowserPermission = "allow"
+	browserOff   BrowserPermission = "off"
+)
+
 type DesktopAccess struct {
-	Available bool          `json:"available"`
-	Browser   bool          `json:"browser"`
-	Window    DesktopWindow `json:"window"`
+	Available bool              `json:"available"`
+	Browser   BrowserPermission `json:"browser"`
+	Window    DesktopWindow     `json:"window"`
 }
 
 func ConfigureDesktop(s *Service, host DesktopHost) {
 	s.desktopHost = host
-	s.desktopAccess = make(map[string]DesktopAccess)
+	s.desktopTargets = make(map[string]DesktopWindow)
 }
 
 func (s *Service) currentDesktopHost() (DesktopHost, error) {
@@ -74,12 +82,25 @@ func (s *Service) DesktopWindows() ([]DesktopWindow, error) {
 func (s *Service) DesktopAccess(id string) DesktopAccess {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	access := s.desktopAccess[id]
-	access.Available = s.desktopHost != nil && !s.closed
-	return access
+	return DesktopAccess{
+		Available: s.desktopHost != nil && !s.closed,
+		Browser:   s.browserPermission(id),
+		Window:    s.desktopTargets[id],
+	}
 }
 
-func (s *Service) SetDesktopAccess(id string, browser bool, target string) error {
+// The caller holds s.mu. Chats created before this preference default to asking.
+func (s *Service) browserPermission(id string) BrowserPermission {
+	if chat, err := s.chat(id); err == nil && (chat.BrowserPermission == browserAllow || chat.BrowserPermission == browserOff) {
+		return chat.BrowserPermission
+	}
+	return browserAsk
+}
+
+func (s *Service) SetDesktopAccess(id string, browser BrowserPermission, target string) error {
+	if browser != browserAsk && browser != browserAllow && browser != browserOff {
+		return errors.New("无效的浏览器权限选项")
+	}
 	var window DesktopWindow
 	if target != "" {
 		windows, err := s.DesktopWindows()
@@ -104,10 +125,20 @@ func (s *Service) SetDesktopAccess(id string, browser bool, target string) error
 	if chat.Archived || chat.Merged {
 		return errors.New("当前对话无法启用桌面工具")
 	}
-	if !browser && target == "" {
-		delete(s.desktopAccess, id)
+	if browser == browserAsk {
+		browser = ""
+	}
+	if previous := chat.BrowserPermission; previous != browser {
+		chat.BrowserPermission = browser
+		if err := s.save(); err != nil {
+			chat.BrowserPermission = previous
+			return err
+		}
+	}
+	if target == "" {
+		delete(s.desktopTargets, id)
 	} else {
-		s.desktopAccess[id] = DesktopAccess{Available: true, Browser: browser, Window: window}
+		s.desktopTargets[id] = window
 	}
 	return nil
 }
@@ -128,28 +159,45 @@ type surfaceElement struct {
 }
 
 func (s *Service) desktopTools(run *execution, approve func(string, string) bool) []agent.DesktopTool {
-	host, access := s.desktopHost, s.desktopAccess[run.id]
-	if host == nil || (!access.Browser && access.Window.ID == "") {
+	host, window := s.desktopHost, s.desktopTargets[run.id]
+	if host == nil {
 		return nil
 	}
+	permission := s.browserPermission(run.id)
 	var tools []agent.DesktopTool
 	type capability struct {
 		name, description string
 		fields            []string
 	}
 	for _, surface := range []string{"browser", "desktop"} {
-		if surface == "browser" && !access.Browser || surface == "desktop" && access.Window.ID == "" {
+		if surface == "browser" && permission == browserOff || surface == "desktop" && window.ID == "" {
 			continue
 		}
 		var latest surfaceSnapshot
 		approvedOrigins := make(map[string]bool)
+		browserPermission := permission
+		requestBrowserPermission := func(ctx context.Context, description string) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			approved := approve("browser_access", description)
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if !approved {
+				browserPermission = browserOff
+				return errors.New("用户拒绝了本轮的浏览器授权")
+			}
+			browserPermission = browserAllow
+			return nil
+		}
 		capabilities := []capability{
 			{"read", "Read the current " + surface + " surface and its available element IDs.", nil},
 			{"click", "Activate a button or link from the latest " + surface + " snapshot. Requires user approval.", []string{"element"}},
 			{"type", "Replace text in a field from the latest " + surface + " snapshot. Requires user approval.", []string{"element", "value"}},
 		}
 		if surface == "browser" {
-			capabilities = append(capabilities, capability{"navigate", "Open an HTTP or HTTPS URL in BoltCode's browser panel. The first visit to each origin needs user approval.", []string{"url"}})
+			capabilities = append(capabilities, capability{"navigate", "Open an HTTP or HTTPS URL in BoltCode's browser panel. Use this for a user-requested browser task even if access has not been granted yet. The user confirms access and new origins in the conversation. Stop using the browser if the user denies access.", []string{"url"}})
 		}
 		for _, capability := range capabilities {
 			operation := surface + "_" + capability.name
@@ -162,6 +210,9 @@ func (s *Service) desktopTools(run *execution, approve func(string, string) bool
 					"input_schema": map[string]any{"type": "object", "properties": properties, "required": append([]string{}, capability.fields...)}},
 				ReadOnly: capability.name == "read",
 				Run: func(ctx context.Context, fields map[string]string) (string, error) {
+					if surface == "browser" && browserPermission == browserOff {
+						return "", errors.New("用户拒绝了本轮的浏览器授权")
+					}
 					request := DesktopRequest{Operation: operation}
 					call := func() (json.RawMessage, error) {
 						if surface == "browser" {
@@ -170,9 +221,20 @@ func (s *Service) desktopTools(run *execution, approve func(string, string) bool
 						return desktopCall(ctx, host, request)
 					}
 					if surface == "desktop" {
-						request.Target = access.Window.ID
+						request.Target = window.ID
 					}
 					if capability.name == "read" {
+						if surface == "browser" && browserPermission != browserAllow {
+							s.mu.Lock()
+							owner := s.browserOwner
+							s.mu.Unlock()
+							if owner != run.id {
+								return "", errors.New("当前对话没有已打开的网页，请先用 browser_navigate 打开网址")
+							}
+							if err := requestBrowserPermission(ctx, "查看本对话已打开的 Agent 网页"); err != nil {
+								return "", err
+							}
+						}
 						latest = surfaceSnapshot{}
 						raw, err := call()
 						if err != nil {
@@ -200,7 +262,7 @@ func (s *Service) desktopTools(run *execution, approve func(string, string) bool
 						request.Element, request.Revision = fields["element"], latest.Revision
 						location := latest.URL
 						if surface == "desktop" {
-							location = access.Window.Title
+							location = window.Title
 						}
 						label := displayActionText(latest.Elements[index].Label)
 						description = "点击 " + label + " · " + displayActionText(location)
@@ -213,8 +275,20 @@ func (s *Service) desktopTools(run *execution, approve func(string, string) bool
 							description = fmt.Sprintf("填写 %s · %s\n%s", label, displayActionText(location), value)
 						}
 					}
-					if ctx.Err() != nil || (!approvedOrigins[origin] && !approve(surface, description)) || ctx.Err() != nil {
+					if err := ctx.Err(); err != nil {
+						return "", err
+					}
+					if origin != "" && browserPermission != browserAllow {
+						if err := requestBrowserPermission(ctx, description); err != nil {
+							return "", err
+						}
+						approvedOrigins[origin] = true
+					}
+					if !approvedOrigins[origin] && !approve(surface, description) {
 						return "", errors.New("用户未允许此操作")
+					}
+					if err := ctx.Err(); err != nil {
+						return "", err
 					}
 					if origin != "" {
 						approvedOrigins[origin] = true
@@ -257,7 +331,7 @@ func (s *Service) callBrowser(ctx context.Context, run *execution, request Deskt
 		}
 		run.browserStarted = true
 		s.mu.Lock()
-		s.browserRun, s.agentBrowser = run.id, true
+		s.browserRun, s.browserOwner = run.id, run.id
 		s.mu.Unlock()
 		s.publish(Event{ChatID: run.id, Kind: "browser_started"})
 	}

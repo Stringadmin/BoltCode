@@ -1,18 +1,29 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { Globe, Monitor, Terminal } from '@lucide/vue'
 import type { Approval } from './native'
 
-defineProps<{ approval: Approval }>()
+const props = defineProps<{ approval: Approval }>()
 const emit = defineEmits<{ answer: [allowed: boolean] }>()
+
+const browserAccess = computed(() => props.approval.kind === 'browser_access')
+const title = computed(() => {
+  switch (props.approval.kind) {
+    case 'browser_access': return '允许 Agent 本轮使用浏览器？'
+    case 'browser': return '允许浏览器操作？'
+    case 'desktop': return '允许操作此窗口？'
+    default: return '允许运行？'
+  }
+})
 </script>
 
 <template>
   <div class="approval">
-    <div><strong><Globe v-if="approval.kind === 'browser'" /><Monitor v-else-if="approval.kind === 'desktop'" /><Terminal v-else />
-      {{ approval.kind === 'browser' ? '允许浏览器操作？' : approval.kind === 'desktop' ? '允许操作此窗口？' : '允许运行？' }}</strong><code>{{ approval.command }}</code></div>
+    <div><strong><Globe v-if="browserAccess || approval.kind === 'browser'" /><Monitor v-else-if="approval.kind === 'desktop'" /><Terminal v-else />
+      {{ title }}</strong><code>{{ approval.command }}</code></div>
     <div class="actions">
       <button class="action outline" type="button" @click="emit('answer', false)">拒绝</button>
-      <button class="action primary" type="button" @click="emit('answer', true)">允许</button>
+      <button class="action primary" type="button" @click="emit('answer', true)">{{ browserAccess ? '仅本轮允许' : '允许' }}</button>
     </div>
   </div>
 </template>

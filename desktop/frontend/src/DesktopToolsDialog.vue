@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { Monitor, RefreshCw, X } from '@lucide/vue'
-import { native, type DesktopAccess, type DesktopWindow } from './native'
+import { ChevronDown, Monitor, RefreshCw, X } from '@lucide/vue'
+import { native, type BrowserPermission, type DesktopAccess, type DesktopWindow } from './native'
 
 const dialog = ref<HTMLDialogElement>()
 const access = ref<DesktopAccess>()
-const browser = ref(false)
+const browser = ref<BrowserPermission>('ask')
 const target = ref('')
 const windows = ref<DesktopWindow[]>([])
 const busy = ref(false)
@@ -62,17 +62,27 @@ defineExpose({ show })
       <p v-if="access && !access.available" class="muted">桌面工具需要 Windows 和 .NET Framework 4.8。</p>
       <p v-else-if="!chat" class="muted">选择项目并建立对话后，可以授权 Agent 读取和操作。</p>
       <fieldset v-else class="desktop-tool-options" :disabled="busy || !access?.available">
-        <label class="desktop-tool-check"><input v-model="browser" type="checkbox"> 允许 Agent 使用内置浏览器</label>
+        <label>Agent 浏览器
+          <span class="select-control settings-select">
+            <select v-model="browser" class="menu-select">
+              <option value="ask">使用时询问</option>
+              <option value="allow">允许本对话使用</option>
+              <option value="off">禁止本对话使用</option>
+            </select><ChevronDown class="select-chevron" aria-hidden="true" />
+          </span>
+        </label>
         <label>允许本对话访问的窗口
           <span class="desktop-window-picker">
-            <select v-model="target">
-              <option value="">未授权</option>
-              <option v-for="window in windows" :key="window.id" :value="window.id">{{ window.title }}</option>
-            </select>
+            <span class="select-control settings-select">
+              <select v-model="target" class="menu-select">
+                <option value="">未授权</option>
+                <option v-for="window in windows" :key="window.id" :value="window.id">{{ window.title }}</option>
+              </select><ChevronDown class="select-chevron" aria-hidden="true" />
+            </span>
             <button class="quiet-icon" type="button" title="读取窗口列表" aria-label="读取窗口列表" @click="loadWindows"><RefreshCw /></button>
           </span>
         </label>
-        <p class="muted">读取的内容会发给当前模型。Agent 本轮首次打开站点、点击或填写时会请求确认。</p>
+        <p class="muted">读取的内容会发给当前模型。访问新站点、点击或填写时会请求确认。</p>
       </fieldset>
       <p v-if="error" class="failure" role="alert">{{ error }}</p>
       <div class="actions" v-if="chat && access?.available">

@@ -68,6 +68,7 @@ type Chat struct {
 
 type storedChat struct {
 	Chat
+	BrowserPermission BrowserPermission  `json:"browserPermission,omitempty"`
 	Repository        string             `json:"repository"`
 	Start             string             `json:"start"`
 	History           []agent.Message    `json:"history"`
@@ -163,9 +164,9 @@ type Service struct {
 	reviewWarmJobs    sync.WaitGroup
 	toolMemory        toolMemoryPolicy
 	desktopHost       DesktopHost
-	desktopAccess     map[string]DesktopAccess
+	desktopTargets    map[string]DesktopWindow
 	browserRun        string
-	agentBrowser      bool
+	browserOwner      string
 }
 
 func New(root string, chooseFolder func() (string, error), emit func(Event)) (*Service, error) {
@@ -241,7 +242,7 @@ func (s *Service) State() State {
 		state.Running = s.active.id
 		state.Approval = s.active.prompt
 	}
-	state.BrowserRun, state.AgentBrowser = s.browserRun, s.agentBrowser
+	state.BrowserRun, state.AgentBrowser = s.browserRun, s.browserOwner != ""
 	if s.checking != nil {
 		state.Checking = s.checking.chatID
 		state.BackgroundChecking = s.checking.background

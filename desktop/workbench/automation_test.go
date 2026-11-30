@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -28,7 +29,6 @@ func TestBrowserTurnApprovalAndTakeover(t *testing.T) {
 	ConfigureDesktop(s, host)
 	run := &execution{id: "c_fixture"}
 	s.active = run
-	s.desktopAccess[run.id] = DesktopAccess{Browser: true}
 	approvals := 0
 	tools := s.desktopTools(run, func(_, _ string) bool { approvals++; return true })
 	call := func(ctx context.Context, name string, input map[string]string) error {
@@ -70,6 +70,64 @@ func TestBrowserTurnApprovalAndTakeover(t *testing.T) {
 		t.Fatal("browser control was not released on completion")
 	}
 }
+
+func TestBrowserAccessIsRequestedOnlyWhenNeeded(t *testing.T) {
+	host := &testDesktopHost{}
+	s := &Service{}
+	ConfigureDesktop(s, host)
+	var approvals []string
+	allow := false
+	approve := func(kind, detail string) bool {
+		approvals = append(approvals, kind+" "+detail)
+		return allow
+	}
+	round := &execution{id: "c_fixture"}
+	tools := s.desktopTools(round, approve)
+	call := func(name string, fields map[string]string) error {
+		t.Helper()
+		for _, tool := range tools {
+			if tool.Definition["name"] == name {
+				_, err := tool.Run(context.Background(), fields)
+				return err
+			}
+		}
+		t.Fatalf("missing tool: %s", name)
+		return nil
+	}
+	navigate := func(address string) error { return call("browser_navigate", map[string]string{"url": address}) }
+	if err := call("browser_read", nil); err == nil {
+		t.Fatal("read succeeded with no browser page owned by this chat")
+	}
+	if err := navigate("file:///tmp/fixture"); err == nil || len(approvals) != 0 || len(host.calls) != 0 {
+		t.Fatalf("invalid request prompted or reached host: %v, %v, %v", err, approvals, host.calls)
+	}
+	if err := navigate("https://example.invalid/one"); err == nil || len(approvals) != 1 || !strings.HasPrefix(approvals[0], "browser_access ") {
+		t.Fatalf("first navigation did not ask for browser access: %v, %v", err, approvals)
+	}
+	if err := navigate("https://other.invalid/"); err == nil || len(approvals) != 1 || len(host.calls) != 0 {
+		t.Fatalf("denial was not enforced for the whole turn: %v, %v, %v", err, approvals, host.calls)
+	}
+	allow = true
+	round = &execution{id: round.id}
+	tools = s.desktopTools(round, approve)
+	for _, address := range []string{"https://example.invalid/one", "https://example.invalid/two", "https://other.invalid/three"} {
+		if err := navigate(address); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(approvals) != 3 || !strings.HasPrefix(approvals[1], "browser_access ") || !strings.HasPrefix(approvals[2], "browser ") {
+		t.Fatalf("approval should cover the first origin and expire each turn: %v", approvals)
+	}
+	s.finishBrowser(round)
+	tools = s.desktopTools(&execution{id: "c_other"}, approve)
+	if err := call("browser_read", nil); err == nil || len(approvals) != 3 {
+		t.Fatal("another chat could request access to the last tab")
+	}
+	tools = s.desktopTools(&execution{id: round.id}, approve)
+	if err := call("browser_read", nil); err != nil || len(approvals) != 4 || !strings.HasPrefix(approvals[3], "browser_access ") {
+		t.Fatalf("reusing the chat's page did not ask for turn access: %v, %v", err, approvals)
+	}
+}
 func (*testDesktopHost) Close() {}
 
 func TestDesktopActionsRequireScopeAndApproval(t *testing.T) {
@@ -88,13 +146,18 @@ func TestDesktopActionsRequireScopeAndApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	round := &execution{id: chat.ID}
-	if len(s.desktopTools(round, nil)) != 0 {
-		t.Fatal("tools were visible before consent")
+	if s.DesktopAccess(chat.ID).Browser != browserAsk {
+		t.Fatal("browser should ask by default")
 	}
-	if err := s.SetDesktopAccess(chat.ID, true, "unknown"); err == nil {
+	for _, tool := range s.desktopTools(round, nil) {
+		if strings.HasPrefix(tool.Definition["name"].(string), "desktop_") {
+			t.Fatal("desktop tools were visible without a selected window")
+		}
+	}
+	if err := s.SetDesktopAccess(chat.ID, browserAllow, "unknown"); err == nil {
 		t.Fatal("unknown scope accepted")
 	}
-	if err := s.SetDesktopAccess(chat.ID, true, "fixture"); err != nil {
+	if err := s.SetDesktopAccess(chat.ID, browserAllow, "fixture"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetFullAccess(folder, true); err != nil {
@@ -140,7 +203,15 @@ func TestDesktopActionsRequireScopeAndApproval(t *testing.T) {
 	if len(approvals) != 2 || last.Target != "fixture" || last.Revision != "checked" || last.Value != "sample" {
 		t.Fatalf("wrong effect: %+v, %v", last, approvals)
 	}
-	if err := s.SetDesktopAccess(chat.ID, false, ""); err != nil || len(s.desktopTools(round, nil)) != 0 {
+	if err := s.SetDesktopAccess(chat.ID, browserOff, ""); err != nil || len(s.desktopTools(round, nil)) != 0 {
 		t.Fatal("capability could not be revoked")
+	}
+	reopened, err := New(s.root, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ConfigureDesktop(reopened, host)
+	if reopened.DesktopAccess(chat.ID).Browser != browserOff || len(reopened.desktopTools(round, nil)) != 0 {
+		t.Fatal("browser block did not survive restart")
 	}
 }

@@ -34,11 +34,12 @@ export interface Chat {
 export interface Approval {
   id: string
   command: string
-  kind?: 'browser' | 'desktop'
+  kind?: 'browser' | 'browser_access' | 'desktop'
 }
 
 export interface DesktopWindow { id: string; title: string }
-export interface DesktopAccess { available: boolean; browser: boolean; window: DesktopWindow }
+export type BrowserPermission = 'ask' | 'allow' | 'off'
+export interface DesktopAccess { available: boolean; browser: BrowserPermission; window: DesktopWindow }
 export interface Attachment { id: string; name: string; kind: string; size: number }
 
 export interface Model {

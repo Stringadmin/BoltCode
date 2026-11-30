@@ -900,8 +900,6 @@ button.undo-trigger:hover { color: var(--active); background: var(--tint); }
 .desktop-tools-dialog header { display: flex; align-items: center; justify-content: space-between; }
 .desktop-tools-dialog h2 { display: flex; align-items: center; gap: 7px; }
 .desktop-tool-options { display: grid; gap: 10px; margin: 0; padding: 0; border: 0; }
-.desktop-tool-options .desktop-tool-check { display: flex; align-items: center; gap: 7px; }
-.desktop-tool-options .desktop-tool-check input { width: auto; min-height: auto; margin: 0; accent-color: var(--active); }
 .desktop-window-picker { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 5px; }
 .desktop-window-picker select { min-width: 0; width: 100%; }
 .undo-dialog h2 { display: flex; align-items: center; gap: 7px; }

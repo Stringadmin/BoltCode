@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -18,6 +19,9 @@ import (
 // sleepFn pauses for backoff between retries. It's a package variable so tests
 // can swap in a no-op to avoid real waits; production code uses time.Sleep.
 var sleepFn = time.Sleep
+
+// Explicit provider limits should not trigger identical billable retries.
+var errIncompleteReply = errors.New("模型未完成本轮输出")
 
 const anthropicAPIVersion = "2023-06-01"
 
@@ -157,7 +161,7 @@ func (a *Agent) doOnce(ctx context.Context, client *http.Client, url string, pay
 		if perr != nil {
 			// A mid-stream failure (dropped connection, oversized line) is
 			// worth retrying — the next attempt may complete cleanly.
-			return nil, usage, perr, true, 0
+			return nil, usage, perr, !errors.Is(perr, errIncompleteReply), 0
 		}
 		return content, usage, nil, false, 0
 	}
@@ -292,6 +296,7 @@ func (a *Agent) parseStream(body interface{ Read([]byte) (int, error) }) ([]byte
 	// the response. Raise it to 4MB.
 	scanner.Buffer(make([]byte, 0, 1<<20), 4<<20)
 	var blocks []streamBlock
+	complete := false
 	var usage Usage
 
 	for scanner.Scan() {
@@ -302,6 +307,7 @@ func (a *Agent) parseStream(body interface{ Read([]byte) (int, error) }) ([]byte
 			continue
 		}
 		if data == "[DONE]" {
+			complete = true
 			break
 		}
 
@@ -309,11 +315,12 @@ func (a *Agent) parseStream(body interface{ Read([]byte) (int, error) }) ([]byte
 			Type  string `json:"type"`
 			Index int    `json:"index"`
 			Delta struct {
-				Type      string `json:"type"`
-				Text      string `json:"text"`
-				Thinking  string `json:"thinking"`
-				Signature string `json:"signature"`
-				JSON      string `json:"partial_json"`
+				Type       string `json:"type"`
+				Text       string `json:"text"`
+				Thinking   string `json:"thinking"`
+				Signature  string `json:"signature"`
+				JSON       string `json:"partial_json"`
+				StopReason string `json:"stop_reason"`
 			} `json:"delta"`
 			ContentBlock struct {
 				Type      string `json:"type"`
@@ -385,7 +392,16 @@ func (a *Agent) parseStream(body interface{ Read([]byte) (int, error) }) ([]byte
 				fmt.Println()
 			}
 
+		case "message_stop":
+			complete = true
 		case "message_delta":
+			if event.Delta.StopReason != "" {
+				switch event.Delta.StopReason {
+				case "max_tokens", "model_context_window_exceeded", "pause_turn":
+					return nil, usage, fmt.Errorf("%w (%s)", errIncompleteReply, event.Delta.StopReason)
+				}
+				complete = true
+			}
 			if event.Usage != nil {
 				if event.Usage.InputTokens > 0 {
 					usage.InputTokens = event.Usage.InputTokens
@@ -430,6 +446,10 @@ func (a *Agent) parseStream(body interface{ Read([]byte) (int, error) }) ([]byte
 	// truncated stream as complete.
 	if err := scanner.Err(); err != nil {
 		return nil, usage, fmt.Errorf("stream read error: %w", err)
+	}
+
+	if a.structuredTurn && !complete {
+		return nil, usage, fmt.Errorf("Anthropic stream: %w", io.ErrUnexpectedEOF)
 	}
 
 	// Assemble content blocks in the same format as the Messages API. Anthropic

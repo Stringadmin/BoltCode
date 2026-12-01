@@ -46,6 +46,21 @@ func (s *Service) DeleteWorkspaceMemory(chatID, entryID string) error {
 		return err
 	}
 	missing := errors.New("这条记忆已变化或已删除，请重新打开记忆面板")
+	if id, ok := strings.CutPrefix(entryID, "recipe:"); ok {
+		message := s.projectRecipeMessage(id)
+		if message == nil {
+			return missing
+		}
+		original := message.BrowserCheck
+		updated := *original
+		updated.Forgotten = true
+		message.BrowserCheck = &updated
+		if err := s.save(); err != nil {
+			message.BrowserCheck = original
+			return err
+		}
+		return nil
+	}
 	if strings.HasPrefix(entryID, "lesson:") {
 		settings := s.projectSettings()
 		matches := func(lesson agent.ToolLesson) bool { return toolLessonID(lesson) == entryID }

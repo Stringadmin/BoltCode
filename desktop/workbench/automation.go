@@ -115,7 +115,7 @@ func (s *Service) SetDesktopAccess(id string, browser BrowserPermission, target 
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed || s.active != nil || s.desktopHost == nil {
+	if s.closed || s.active != nil || (s.checking != nil && s.checking.browserCheck) || s.desktopHost == nil {
 		return errors.New("请先结束当前任务")
 	}
 	chat, err := s.chat(id)

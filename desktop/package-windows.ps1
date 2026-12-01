@@ -1,6 +1,6 @@
 param(
     [ValidatePattern('^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$')]
-    [string]$Version = '0.1.0-beta.3',
+    [string]$Version = '0.2.0-rc.1',
     [string]$NsisPath,
     [string]$Output = (Join-Path $PSScriptRoot "dist/windows/$Version")
 )

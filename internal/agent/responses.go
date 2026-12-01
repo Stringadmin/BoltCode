@@ -232,6 +232,7 @@ func decodeResponsesStream(body io.Reader, render bool, onDelta func(string)) ([
 	scanner := bufio.NewScanner(body)
 	scanner.Buffer(make([]byte, 0, 1<<20), 4<<20)
 	var textBuilder strings.Builder
+	complete := false
 	toolCalls := make(map[int]*responsesToolCall)
 	var usage Usage
 
@@ -267,7 +268,11 @@ func decodeResponsesStream(body io.Reader, render bool, onDelta func(string)) ([
 
 	for scanner.Scan() {
 		data, ok := parseSSEDataLine(scanner.Text())
-		if !ok || data == "" || data == "[DONE]" {
+		if data == "[DONE]" {
+			complete = true
+			break
+		}
+		if !ok || data == "" {
 			continue
 		}
 		var event responsesStreamEvent
@@ -305,7 +310,13 @@ func decodeResponsesStream(body io.Reader, render bool, onDelta func(string)) ([
 			if event.Arguments != "" {
 				call.Args = event.Arguments
 			}
+		case "response.incomplete":
+			return nil, usage, errIncompleteReply
 		case "response.completed":
+			if event.Response != nil && event.Response.Status != "" && event.Response.Status != "completed" {
+				return nil, usage, fmt.Errorf("%w (%s)", errIncompleteReply, event.Response.Status)
+			}
+			complete = true
 			if event.Response != nil {
 				if event.Response.Usage != nil {
 					usage.InputTokens = event.Response.Usage.InputTokens
@@ -332,6 +343,10 @@ func decodeResponsesStream(body io.Reader, render bool, onDelta func(string)) ([
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, usage, fmt.Errorf("Responses stream read error: %w", err)
+	}
+
+	if onDelta != nil && !complete {
+		return nil, usage, fmt.Errorf("Responses stream: %w", io.ErrUnexpectedEOF)
 	}
 
 	var content []map[string]interface{}

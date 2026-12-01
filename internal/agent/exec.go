@@ -94,9 +94,12 @@ func (a *Agent) ExecTool(call ToolCall) ToolResult {
 		if !tool.ReadOnly && a.EffectiveMode() != ModeBuild {
 			return ToolResult{ToolUseID: call.ID, Content: "Desktop actions require Build mode.", IsError: true}
 		}
-		var input map[string]string
-		if err := json.Unmarshal(call.Input, &input); err != nil || input == nil || call.invalidInput {
-			return ToolResult{ToolUseID: call.ID, Content: "Pass one JSON object with string values.", IsError: true}
+		if call.invalidInput {
+			return ToolResult{ToolUseID: call.ID, Content: "Pass a valid JSON object.", IsError: true}
+		}
+		input, err := tool.arguments(call.Input)
+		if err != nil {
+			return ToolResult{ToolUseID: call.ID, Content: err.Error(), IsError: true}
 		}
 		out, err := tool.Run(a.context(), input)
 		if err != nil {

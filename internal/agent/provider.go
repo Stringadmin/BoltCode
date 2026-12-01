@@ -389,6 +389,7 @@ func (a *Agent) parseOpenAIStream(body interface{ Read([]byte) (int, error) }) (
 		Args string
 	}
 	toolCalls := map[int]*toolCallAccum{}
+	complete := false
 	var usage Usage
 
 	for scanner.Scan() {
@@ -398,6 +399,7 @@ func (a *Agent) parseOpenAIStream(body interface{ Read([]byte) (int, error) }) (
 			continue
 		}
 		if data == "[DONE]" {
+			complete = true
 			break
 		}
 
@@ -436,6 +438,12 @@ func (a *Agent) parseOpenAIStream(body interface{ Read([]byte) (int, error) }) (
 		}
 
 		for _, choice := range event.Choices {
+			if choice.FinishReason != "" {
+				if choice.FinishReason == "length" || choice.FinishReason == "content_filter" {
+					return nil, usage, fmt.Errorf("%w (%s)", errIncompleteReply, choice.FinishReason)
+				}
+				complete = true
+			}
 			if choice.Delta.ReasoningContent != "" {
 				reasoningBuilder.WriteString(choice.Delta.ReasoningContent)
 			}
@@ -477,6 +485,10 @@ func (a *Agent) parseOpenAIStream(body interface{ Read([]byte) (int, error) }) (
 
 	if err := scanner.Err(); err != nil {
 		return nil, usage, fmt.Errorf("stream read error: %w", err)
+	}
+
+	if a.structuredTurn && !complete {
+		return nil, usage, fmt.Errorf("OpenAI-compatible stream: %w", io.ErrUnexpectedEOF)
 	}
 
 	// Assemble content blocks in Anthropic format so processResponse works unchanged.

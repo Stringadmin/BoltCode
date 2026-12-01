@@ -23,6 +23,8 @@ import (
 )
 
 type Message struct {
+	Recovered       bool             `json:"recovered,omitempty"`
+	Plan            []agent.TodoItem `json:"plan,omitempty"`
 	BrowserCheck    *BrowserCheck    `json:"browserCheck,omitempty"`
 	Role            string           `json:"role"`
 	Text            string           `json:"text"`
@@ -44,14 +46,18 @@ type Message struct {
 }
 
 type TurnResult struct {
-	Files       int        `json:"files"`
-	Folder      bool       `json:"folder,omitempty"`
-	Skipped     int        `json:"skipped,omitempty"`
-	Status      string     `json:"status"`
-	Passed      int        `json:"passed"`
-	Failed      int        `json:"failed"`
-	Pending     int        `json:"pending"`
-	FolderFiles []UndoFile `json:"folderFiles,omitempty"`
+	WebRequestErrors int        `json:"webRequestErrors,omitempty"`
+	WebPassed        int        `json:"webPassed,omitempty"`
+	WebFailed        int        `json:"webFailed,omitempty"`
+	WebErrors        int        `json:"webErrors,omitempty"`
+	Files            int        `json:"files"`
+	Folder           bool       `json:"folder,omitempty"`
+	Skipped          int        `json:"skipped,omitempty"`
+	Status           string     `json:"status"`
+	Passed           int        `json:"passed"`
+	Failed           int        `json:"failed"`
+	Pending          int        `json:"pending"`
+	FolderFiles      []UndoFile `json:"folderFiles,omitempty"`
 }
 
 type Chat struct {
@@ -122,6 +128,7 @@ type Confirmation struct {
 }
 
 type Event struct {
+	Plan            []agent.TodoItem `json:"plan,omitempty"`
 	BrowserCheck    *BrowserCheck    `json:"browserCheck,omitempty"`
 	ChatID          string           `json:"chatId"`
 	Kind            string           `json:"kind"`
@@ -140,15 +147,18 @@ type Event struct {
 }
 
 type execution struct {
-	id             string
-	cancel         context.CancelFunc
-	done           chan struct{}
-	prompt         *Confirmation
-	decision       chan bool
-	browserMu      sync.Mutex
-	browserStarted bool
-	browserEnded   bool
-	browserResume  chan struct{}
+	browserOutcomes       map[string]string
+	browserErrors         int
+	browserResultRecorded bool
+	id                    string
+	cancel                context.CancelFunc
+	done                  chan struct{}
+	prompt                *Confirmation
+	decision              chan bool
+	browserMu             sync.Mutex
+	browserStarted        bool
+	browserEnded          bool
+	browserResume         chan struct{}
 }
 
 type Service struct {
@@ -198,7 +208,7 @@ func New(root string, chooseFolder func() (string, error), emit func(Event)) (*S
 	for i := range service.data.Chats {
 		chat := &service.data.Chats[i]
 		if chat.RunState == "running" {
-			chat.RunState = "interrupted"
+			service.recoverTurn(chat)
 		}
 	}
 	return service, nil
@@ -485,6 +495,25 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 		return err
 	}
 	modelPrompt += attachmentContext
+	var resumePlan []agent.TodoItem
+	if continuation {
+		for _, item := range slices.Backward(thread.Messages) {
+			if item.Role != "user" {
+				continue
+			}
+			resumePlan = slices.Clone(item.Plan)
+			if item.Recovered {
+				modelPrompt += "\n软件上次意外退出。以下历史保留到最后一个完整批次。请先核对当前文件和正在执行的操作，再继续。"
+				for _, original := range slices.Backward(thread.Messages) {
+					if original.Role == "user" && !original.Continuation {
+						modelPrompt += "\n原任务：" + original.Text
+						break
+					}
+				}
+			}
+			break
+		}
+	}
 	rulePath, guidance, err := readProjectGuidance(workdir)
 	if err != nil {
 		s.mu.Unlock()
@@ -521,15 +550,18 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 	memoryContext, conversationContext := "", ""
 	resolved := s.workspaceMemory(thread, workdir, true, mode)
 	resolved.ToolLessons = s.toolLessonsForTurn(resolved.ToolLessons, *config, prompt, references)
+	if mode == agent.ModeBuild && s.desktopHost != nil && thread.BrowserPermission != browserOff {
+		resolved.BrowserRecipes = recipesForTurn(s.projectBrowserRecipes(), prompt)
+	}
 	resolved.Notes = notesForTurn(s.conversationNotes(id), prompt, references, config.APIKey)
 	if len(resolved.Notes) > 0 {
 		data, _ := json.Marshal(resolved.Notes)
 		conversationContext = string(data)
 	}
-	if len(thread.MemoryVersions) > 0 || len(resolved.Checks) > 0 {
+	if len(thread.MemoryVersions) > 0 || len(resolved.Checks)+len(resolved.BrowserRecipes) > 0 {
 		memoryContext = resolved.prompt()
 	}
-	if len(resolved.Facts)+len(resolved.Checks)+len(resolved.ToolLessons)+len(resolved.Notes) > 0 {
+	if len(resolved.Facts)+len(resolved.Checks)+len(resolved.ToolLessons)+len(resolved.Notes)+len(resolved.BrowserRecipes) > 0 {
 		memory = &resolved
 	}
 	if len(thread.Messages) == 0 && thread.Title == "新对话" {
@@ -539,7 +571,7 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 		}
 		thread.Title = string(title)
 	}
-	message := Message{Role: "user", Text: prompt, QueueID: queueID, Continuation: continuation, References: references,
+	message := Message{Role: "user", Text: prompt, QueueID: queueID, Continuation: continuation, References: references, Plan: resumePlan,
 		Attachments: attachments, TurnID: turnID, ProjectRules: ruleSources, WorkspaceMemory: memory}
 	if continuation {
 		message.Text = ""
@@ -565,7 +597,7 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 	s.active = run
 	s.review = nil
 	engine := &agent.Agent{
-		Mode: mode, Config: *config, RepoRoot: workdir, Intent: thread.Title,
+		Mode: mode, Config: *config, TodoList: slices.Clone(resumePlan), RepoRoot: workdir, Intent: thread.Title,
 		MemoryFile:         s.conversationMemoryPath(id),
 		ExecEnv:            agent.ExecEnv{Workdir: workdir, AutoAllow: s.projectSettings().FullAccess, HideConsole: true},
 		Messages:           slices.Clone(thread.History),
@@ -575,6 +607,9 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 		ConversationMemory: conversationContext,
 		ToolLessons:        resolved.ToolLessons,
 		TurnMedia:          media,
+	}
+	engine.Checkpoint = func(history []agent.Message) error {
+		return s.checkpointTurn(id, messageIndex, history, recorder, turnID)
 	}
 	engine.ConfirmFn = func(command string) bool { return s.confirm(ctx, run, command) }
 	engine.DesktopTools = s.desktopTools(run, func(kind, description string) bool {
@@ -642,6 +677,17 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 	thread.Messages[messageIndex].DurationMS = &duration
 	if mode == agent.ModeBuild {
 		result.Status = thread.RunState
+		result.WebRequestErrors = run.browserErrors
+		for _, outcome := range run.browserOutcomes {
+			switch outcome {
+			case "passed":
+				result.WebPassed++
+			case "failed":
+				result.WebFailed++
+			case "error":
+				result.WebErrors++
+			}
+		}
 		thread.Messages[messageIndex].TurnResult = &result
 	}
 	s.active = nil
@@ -650,6 +696,8 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 	saveErr := s.save()
 	if saveErr != nil {
 		s.data.Projects = previousProjects
+	} else {
+		_ = os.Remove(s.turnJournalPath(id))
 	}
 	s.mu.Unlock()
 	s.publish(Event{ChatID: id, Kind: "finished", DurationMS: &duration})
@@ -735,10 +783,34 @@ func (s *Service) confirmAction(ctx context.Context, run *execution, kind, comma
 
 func (s *Service) onAgentEvent(run *execution, event agent.Event, key string) {
 	update := Event{ChatID: run.id, Kind: string(event.Kind)}
+	if event.Kind == agent.EventToolStarted && event.ToolName == "browser_verify" {
+		run.browserResultRecorded = false
+	}
+	if event.Kind == agent.EventToolFinished && event.ToolName == "browser_verify" && event.IsError && !run.browserResultRecorded {
+		run.browserErrors++
+	}
+	if event.Kind == agent.EventToolFinished && event.ToolName == "todo_write" && !event.IsError {
+		s.onAgentEvent(run, agent.Event{Kind: agent.EventPlanUpdated, PlanItems: event.PlanItems}, key)
+	}
 	switch event.Kind {
 	case agent.EventText, agent.EventTextDelta:
 		update.Text = redact(event.Result, key)
 		update.Progress = event.Progress
+	case agent.EventPlanUpdated:
+		update.Plan = slices.Clone(event.PlanItems)
+		for i := range update.Plan {
+			update.Plan[i].Content = redact(update.Plan[i].Content, key)
+		}
+		s.mu.Lock()
+		if thread, err := s.chat(run.id); err == nil {
+			for i := len(thread.Messages) - 1; i >= 0; i-- {
+				if thread.Messages[i].Role == "user" {
+					thread.Messages[i].Plan = update.Plan
+					break
+				}
+			}
+		}
+		s.mu.Unlock()
 	case agent.EventTextReset:
 	case agent.EventPhase:
 		update.Text = event.Activity

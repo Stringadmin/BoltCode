@@ -849,6 +849,11 @@ function onTurn(event: TurnEvent) {
       else messages.push({ role: 'browser_check', text: '', browserCheck: check })
       break
     }
+    case 'plan_updated': {
+      const message = entry.messages?.findLast(item => item.role === 'user')
+      if (message) message.plan = event.plan || []
+      break
+    }
     case 'phase':
       phase.value = phases[event.text || ''] || 'Agent 执行中'
       break
@@ -1492,9 +1497,9 @@ onUnmounted(() => {
                     </header>
                     <p v-if="memoryError" class="memory-empty" role="status">{{ memoryError }}</p>
                     <p v-else-if="!workspaceMemory" class="memory-empty" role="status">正在读取记忆…</p>
-                    <p v-else-if="!workspaceMemory.facts?.length && !workspaceMemory.checks?.length && !workspaceMemory.toolLessons?.length && !workspaceMemory.notes?.length"
+                    <p v-else-if="!workspaceMemory.facts?.length && !workspaceMemory.checks?.length && !workspaceMemory.toolLessons?.length && !workspaceMemory.browserRecipes?.length && !workspaceMemory.notes?.length"
                       class="memory-empty">这条对话暂无记忆。</p>
-                    <WorkspaceMemoryList v-else :memory="workspaceMemory" @delete="confirmMemoryRemoval" />
+                    <WorkspaceMemoryList v-else :memory="workspaceMemory" editable @delete="confirmMemoryRemoval" />
                   </section>
                 </details>
                 <ModelPicker v-if="appState.models.length" ref="modelPicker" :model="appState.model" :groups="modelGroups" :disabled="controlsBusy"
@@ -1572,7 +1577,7 @@ onUnmounted(() => {
           <p><strong>{{ removalTarget.name }}</strong></p>
           <p v-if="removalTarget.kind === 'chat'" class="muted">对话、草稿和相关记忆会永久删除。Git 工作区文件会保留。</p>
           <p v-else-if="removalTarget.kind === 'memory'" class="muted">
-            {{ removalTarget.projectWide ? '此项目的后续对话将停止召回这条工具经验。' : '此对话后续将停止召回这条笔记。' }}已有对话和当时的引用记录会保留。
+            {{ removalTarget.projectWide ? '此项目的后续对话将停止召回这条记忆。' : '此对话后续将停止召回这条笔记。' }}已有对话和当时的引用记录会保留。
           </p>
           <p v-else class="muted">项目会从列表移除。磁盘上的项目和工作区文件会保留。</p>
         </div>

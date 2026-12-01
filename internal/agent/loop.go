@@ -284,6 +284,12 @@ func (a *Agent) run(sessionCtx context.Context, inputFn func() string, turnPromp
 			a.emitPhase("Compacting context")
 			a.autoCompact(current)
 		}
+		if a.Checkpoint != nil {
+			if err := a.Checkpoint(a.Messages); err != nil {
+				sessionErr = fmt.Errorf("保存任务恢复点失败：%w", err)
+				break
+			}
+		}
 		// Show spinner while waiting for API
 		var spin *Spinner
 		if !a.NoSpinner {

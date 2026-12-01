@@ -2,22 +2,22 @@
 
 # ⚡ BoltCode
 
-**A built-in AI coding agent with an optional git-native team collaboration layer.**
+**An open-source desktop coding agent with local development tools, configurable model providers, and optional Git collaboration.**
 
-Solo mode works out of the box — one person + one AI agent.
+Open a folder, describe the change, and review the agent’s work in a conversation.
 Team mode adds worktree-isolated multi-agent review: AI proposes, humans approve and merge.
 
-[Desktop](#desktop-windows-preview) · [CLI install](#install) · [Quick Start](#quick-start) · [Docs](docs/manual.md) · [中文](#中文)
+[Desktop](#windows-desktop) · [CLI install](#install) · [Quick Start](#quick-start) · [Docs](docs/manual.md) · [桌面使用指南](desktop/README.md)
 
 </div>
 
 ---
 
-## Desktop (Windows Beta)
+## Windows desktop
 
 Open a local folder, including an empty one, and develop through a conversation.
 Folder workspaces edit files in place. Git projects with an initial commit use a separate
-worktree for each conversation and offer diff review and merging.
+worktree for each conversation and offer diff review and merging. Follow the live task plan, resume an interrupted turn, and replay local browser checks with before-and-after screenshots. Verified regression cases can be recalled in later conversations in the same project.
 
 Build with `pwsh -File desktop/build.ps1` or package the Windows installer and portable ZIP
 with `pwsh -File desktop/package-windows.ps1`. See the [desktop guide](desktop/README.md)

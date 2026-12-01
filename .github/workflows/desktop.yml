@@ -1,4 +1,4 @@
-name: Windows Desktop Beta
+name: Windows Desktop
 
 on:
   pull_request:
@@ -37,10 +37,10 @@ jobs:
           go test ./...
           Push-Location desktop
           try { go test ./workbench } finally { Pop-Location }
-      - name: Package Windows Beta
+      - name: Package Windows desktop
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $version = '0.1.0-beta.' + $env:GITHUB_RUN_NUMBER
+          $version = '0.2.0-ci.' + $env:GITHUB_RUN_NUMBER
           $tools = Join-Path $env:RUNNER_TEMP 'nsis'
           New-Item -ItemType Directory -Path $tools -Force | Out-Null
           $zip = Join-Path $tools 'nsis.zip'
@@ -49,9 +49,14 @@ jobs:
           $nsis = Join-Path $tools 'nsis-3.12/makensis.exe'
           ./desktop/package-windows.ps1 -Version $version -NsisPath $nsis
           ./desktop/installer-smoke.ps1 -NsisPath $nsis -Portable "./desktop/dist/windows/$version/portable"
+      - name: Run native WebView2 acceptance checks
+        working-directory: desktop
+        env:
+          BOLTCODE_NATIVE_ACCEPTANCE: '1'
+        run: go test ./automation -run TestNativeBrowserAcceptance -count=1
       - uses: actions/upload-artifact@v4
         with:
-          name: BoltCode-Windows-x64-Beta
+          name: BoltCode-Windows-x64
           path: |
             desktop/dist/windows/*/*.exe
             desktop/dist/windows/*/*.zip

@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ClipboardCheck, RotateCcw } from '@lucide/vue'
+import BrowserScreenshot from './BrowserScreenshot.vue'
 import { native, type BrowserCheck } from './native'
 
 const props = defineProps<{ check: BrowserCheck; chatId: string; disabled: boolean }>()
 const emit = defineEmits<{ error: [cause: unknown] }>()
 const running = ref(false)
+const expanded = ref(false)
 const statusLabels = { passed: '通过', failed: '未通过', error: '执行异常' }
 const actionLabels = { open: '打开页面', fill: '填写', click: '点击', reload: '刷新', assert_value: '检查输入值', assert_text: '检查页面文字' }
 const tone = { passed: 'success', failed: 'failure', error: 'failure' }
@@ -41,11 +43,13 @@ async function rerun() {
       </button>
     </div>
     <span class="browser-check-url">{{ check.url }}</span>
-    <details class="browser-check-details">
-      <summary>步骤与结果</summary>
+    <details class="browser-check-details" @toggle.self="expanded = ($event.currentTarget as HTMLDetailsElement).open">
+      <summary>步骤与证据</summary>
       <section v-for="{ label, result } in results" :key="label">
         <strong>{{ label }}</strong>
         <p v-if="result.error" class="failure">{{ result.error }}</p>
+        <BrowserScreenshot v-if="expanded && result.screenshot" :key="result.screenshot" :chat-id="chatId" :check-id="check.id" :image-id="result.screenshot" :label="label" />
+        <p v-if="result.captureError" class="muted">{{ result.captureError }}</p>
         <ol>
           <li v-for="(step, index) in steps" :key="index">
             <span :class="result.steps?.[index] ? tone[result.steps[index]!.status] : 'muted'">

@@ -55,6 +55,8 @@ type Agent struct {
 	DesktopTools    []DesktopTool
 	TurnMedia       []MediaPart
 	ObserveFileEdit func(paths []string) func()
+	// Checkpoint receives a complete provider conversation before each request.
+	Checkpoint func([]Message) error
 	// ProjectGuidance is repository text supplied by the desktop for this turn.
 	ProjectGuidance string
 	FolderWorkspace bool // Desktop workspace editing its selected folder directly.

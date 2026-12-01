@@ -36,6 +36,7 @@ type folderRecorder struct {
 	root    *os.Root
 	changes map[string]folderFileChange
 	skipped map[string]bool
+	dirty   bool
 	size    int
 }
 
@@ -56,6 +57,7 @@ func (r *folderRecorder) observe(paths []string) func() {
 	if len(paths) == 0 {
 		return nil
 	}
+	r.dirty = true
 	names := make([]string, 0, len(paths))
 	for _, name := range paths {
 		if filepath.IsAbs(name) {
@@ -113,6 +115,9 @@ func (r *folderRecorder) save(path string) ([]UndoFile, error) {
 		}
 	}
 	if len(changed) == 0 {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
 		return nil, nil
 	}
 	slices.SortFunc(changed, func(a, b folderFileChange) int { return strings.Compare(a.Path, b.Path) })

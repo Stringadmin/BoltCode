@@ -1,4 +1,8 @@
+export type PlanStep = { content: string; status: string }
+
 export interface Message {
+  plan?: PlanStep[]
+  recovered?: boolean
   role: 'user' | 'assistant' | 'tool' | 'error' | 'browser_check'
   text: string
   browserCheck?: BrowserCheck
@@ -16,10 +20,12 @@ export interface Message {
   turnId?: string
   undoable?: boolean
   undone?: boolean
-  turnResult?: { files: number; folder?: boolean; skipped?: number; status: string; passed: number; failed: number; pending: number }
+  turnResult?: { webRequestErrors?: number; webPassed?: number; webFailed?: number; webErrors?: number; files: number; folder?: boolean; skipped?: number; status: string; passed: number; failed: number; pending: number }
 }
 
 export interface BrowserCheckResult {
+  screenshot?: string
+  captureError?: string
   status: 'passed' | 'failed' | 'error'
   steps: { status: 'passed' | 'failed' | 'error'; detail?: string }[]
   error?: string
@@ -143,6 +149,7 @@ export interface ProjectChecks {
 }
 
 export interface WorkspaceMemory {
+  browserRecipes?: { id: string; route: string; count: number; verifiedAt: string }[]
   facts?: { key: string; value: string; source: string; version: string; firstSeen?: string }[]
   checks?: { id: string; tree: string; finishedAt: string }[]
   toolLessons?: { tool: string; kind: string; field?: string; type?: string }[]
@@ -210,12 +217,13 @@ export interface FolderChangeDetail {
 }
 
 export interface TurnEvent {
+  plan?: PlanStep[]
   checkRunId?: string
   background?: boolean
   queueId?: string
   chatId: string
   kind: 'started' | 'finished' | 'phase' | 'text_delta' | 'text_reset' | 'text' | 'tool_started' | 'tool_finished' | 'confirm' | 'confirmed' |
-    'checks_started' | 'checks_finished' | 'browser_started' | 'browser_check'
+    'checks_started' | 'checks_finished' | 'browser_started' | 'browser_check' | 'plan_updated'
   browserCheck?: BrowserCheck
   text?: string
   detail?: string

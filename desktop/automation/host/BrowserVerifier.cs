@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
@@ -76,7 +78,13 @@ namespace BoltCode.Automation
                     logs.Add(result);
                     if (result.status != "passed") break;
                 }
-                return new { status = logs[logs.Count - 1].status, steps = logs };
+                string screenshot = null, captureError = null;
+                if (blocked.Length == 0 && SameOrigin(core.Source, origin))
+                {
+                    try { screenshot = await Capture(core); }
+                    catch (Exception) { captureError = "页面截图未能保存"; }
+                }
+                return new { status = logs[logs.Count - 1].status, steps = logs, screenshot, captureError };
             }
             catch (Exception error)
             {
@@ -88,6 +96,25 @@ namespace BoltCode.Automation
         private static bool SameOrigin(string address, Uri origin) =>
             Uri.TryCreate(address, UriKind.Absolute, out Uri value) && value.UserInfo.Length == 0 &&
             value.Scheme == origin.Scheme && value.Port == origin.Port && String.Equals(value.Host, origin.Host, StringComparison.OrdinalIgnoreCase);
+
+        private static async Task<string> Capture(CoreWebView2 core)
+        {
+            const int limit = 128 * 1024;
+            using (var stream = new MemoryStream())
+            {
+                await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Jpeg, stream);
+                if (stream.Length > 0 && stream.Length <= limit) return Convert.ToBase64String(stream.ToArray());
+                stream.Position = 0;
+                using (var source = Image.FromStream(stream))
+                using (var scaled = new Bitmap(source, new Size(640, 480)))
+                using (var compact = new MemoryStream())
+                {
+                    scaled.Save(compact, ImageFormat.Jpeg);
+                    if (compact.Length > limit) throw new IOException();
+                    return Convert.ToBase64String(compact.ToArray());
+                }
+            }
+        }
 
         private static async Task<Log> Navigate(CoreWebView2 core, Action action, Func<string> blocked)
         {

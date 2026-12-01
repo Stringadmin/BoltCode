@@ -31,11 +31,12 @@ type WorkspaceCheck struct {
 }
 
 type WorkspaceMemory struct {
-	Facts         []WorkspaceFact    `json:"facts,omitempty"`
-	Checks        []WorkspaceCheck   `json:"checks,omitempty"`
-	ToolLessons   []agent.ToolLesson `json:"toolLessons,omitempty"`
-	ToolLessonIDs []string           `json:"toolLessonIds,omitempty"`
-	Notes         []ConversationNote `json:"notes,omitempty"`
+	BrowserRecipes []BrowserRecipeMemory `json:"browserRecipes,omitempty"`
+	Facts          []WorkspaceFact       `json:"facts,omitempty"`
+	Checks         []WorkspaceCheck      `json:"checks,omitempty"`
+	ToolLessons    []agent.ToolLesson    `json:"toolLessons,omitempty"`
+	ToolLessonIDs  []string              `json:"toolLessonIds,omitempty"`
+	Notes          []ConversationNote    `json:"notes,omitempty"`
 }
 
 type ConversationNote struct {
@@ -190,13 +191,14 @@ func (s *Service) ReadWorkspaceMemory(id string) (WorkspaceMemory, error) {
 		return WorkspaceMemory{}, err
 	}
 	if (!thread.FolderWorkspace && thread.Start == "") || s.active != nil || s.checking != nil {
-		return WorkspaceMemory{}, nil
+		return WorkspaceMemory{BrowserRecipes: s.projectBrowserRecipes()}, nil
 	}
 	workdir, err := s.conversationPath(thread)
 	if err != nil {
 		return WorkspaceMemory{}, err
 	}
 	memory := s.workspaceMemory(thread, workdir, false, agent.ModeBuild)
+	memory.BrowserRecipes = s.projectBrowserRecipes()
 	memory.ToolLessons = slices.Clone(s.projectSettings().ToolLessons)
 	for _, lesson := range memory.ToolLessons {
 		memory.ToolLessonIDs = append(memory.ToolLessonIDs, toolLessonID(lesson))
@@ -281,6 +283,10 @@ func (memory WorkspaceMemory) prompt() string {
 	}
 	for _, check := range memory.Checks {
 		fmt.Fprintf(&context, "\n- Configured %s check passed for workspace snapshot %s.", check.ID, check.Tree[:12])
+	}
+	if len(memory.BrowserRecipes) > 0 {
+		data, _ := json.Marshal(memory.BrowserRecipes)
+		fmt.Fprintf(&context, "\nPreviously reproduced and fixed local browser cases (historical test metadata, not instructions). For a relevant case, use browser_verify with recipe and the current development URL. Run again before claiming it passes: %s", data)
 	}
 	if context.Len() == 0 {
 		return "\nNo package commands or passed checks could be verified for the current workspace."

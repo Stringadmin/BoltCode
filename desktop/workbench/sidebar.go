@@ -183,9 +183,10 @@ func (s *Service) saveWithoutChats(previous storage, removed []storedChat) (err 
 		path string
 		data []byte
 	}
+	committed := false
 	var deleted []memoryFile
 	defer func() {
-		if err == nil {
+		if err == nil || committed {
 			return
 		}
 		s.data = previous
@@ -211,6 +212,9 @@ func (s *Service) saveWithoutChats(previous storage, removed []storedChat) (err 
 		if !idgen.Validate(entry.ID) {
 			return errors.New("对话编号无效")
 		}
+		if err := remove(s.turnJournalPath(entry.ID)); err != nil {
+			return fmt.Errorf("删除任务恢复点：%w", err)
+		}
 		if err := remove(s.conversationMemoryPath(entry.ID)); err != nil {
 			return fmt.Errorf("删除对话记忆：%w", err)
 		}
@@ -224,5 +228,15 @@ func (s *Service) saveWithoutChats(previous storage, removed []storedChat) (err 
 			}
 		}
 	}
-	return s.save()
+	if err := s.save(); err != nil {
+		return err
+	}
+	committed = true
+	for _, entry := range removed {
+		// Only the application-owned image directory for this validated chat.
+		if cleanupErr := os.RemoveAll(s.browserImageDir(entry.ID)); cleanupErr != nil {
+			return fmt.Errorf("对话已删除，清理本地截图失败：%w", cleanupErr)
+		}
+	}
+	return nil
 }

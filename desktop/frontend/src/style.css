@@ -917,6 +917,14 @@ button.undo-trigger:hover { color: var(--active); background: var(--tint); }
 .browser-check .turn-result-heading button { margin-inline-start: auto; }
 .browser-check .turn-result-heading .success { color: var(--green); }
 .browser-check .turn-result-heading .failure { color: var(--rose); }
+.turn-plan, .turn-recovery { color: var(--muted); font-size: 12px; }
+.turn-plan summary { display: flex; align-items: center; gap: 6px; cursor: pointer; width: fit-content; }
+.turn-plan summary svg { width: 15px; height: 15px; }
+.turn-plan ul { list-style: none; padding-inline-start: 20px; }
+.turn-plan li { margin-block: 4px; overflow-wrap: anywhere; }
+.turn-plan li span { margin-inline-end: 8px; }
+.turn-plan li[data-state="completed"] span { color: var(--green); }
+.turn-plan li[data-state="in_progress"] { color: var(--ink); font-weight: 600; }
 .browser-check-url, .browser-check-details { overflow-wrap: anywhere; font-size: 12px; }
 .browser-check-url { color: var(--muted); }
 .browser-check-details summary { cursor: pointer; color: var(--muted); }
@@ -925,6 +933,7 @@ button.undo-trigger:hover { color: var(--active); background: var(--tint); }
 .browser-check-details li { margin-bottom: 3px; }
 .browser-check-details li > * { margin-inline-end: 6px; }
 .browser-check-details code { white-space: pre-wrap; }
+.browser-screenshot { display: block; max-width: min(100%, 35rem); height: auto; margin: 8px 0; border: 1px solid var(--line); border-radius: 6px; }
 .folder-undo { width: min(calc(100% - 24px), 680px); }
 .folder-undo-files input[type="checkbox"] { margin: 0; min-height: auto; width: auto; accent-color: var(--active); }
 .folder-undo-path { text-align: left; font-family: var(--code-font); overflow-wrap: anywhere; }

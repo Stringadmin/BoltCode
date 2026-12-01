@@ -9,7 +9,7 @@ Windows 桌面版使用 Wails、Vue 和现有的 BoltCode Go Agent。源码沿�
 
 在仓库根目录运行 `pwsh -File desktop/build.ps1`，产物是 `desktop/bin/BoltCode.exe`。首次构建需要下载依赖。
 
-## Windows Beta 安装
+## Windows 桌面版安装
 
 运行对应版本的 Windows 安装包，默认安装到当前用户的 `%LOCALAPPDATA%\Programs\BoltCode`。退出应用后运行新版本安装包可覆盖升级。对话、工作区和 API 设置存放在 `%APPDATA%\BoltCode\desktop`，界面配置和草稿使用固定的 BoltCode WebView2 存储。用独立文件名启动的旧预览版有各自的界面存储。卸载会保留用户数据与项目。
 
@@ -19,7 +19,11 @@ Windows 桌面版使用 Wails、Vue 和现有的 BoltCode Go Agent。源码沿�
 
 输入框下方的显示器按钮打开「Agent 浏览器与桌面」。可设置本对话的浏览器权限，或选择要授权的 Windows 窗口。默认在 Agent 首次使用浏览器时于对话中询问。主动打开新站点、点击和填写时会请求确认。桌面填写和点击适用于提供相应 Windows UI Automation 控件的应用。
 
-本地网页启动后，可以请 Agent 在构建模式运行「网页验收」。例如让它打开 `http://localhost:3000/settings`，填写测试值并保存，刷新后检查输入值。Agent 可以先跑一遍复现问题，修复后用同一个验收 ID 验证。结果卡片提供首次、最近复跑的步骤和结果。点「复跑」会用独立浏览会话执行已保存的步骤。验收使用当前开发服务提供的页面，请保持服务运行。
+本地网页启动后，可以请 Agent 在构建模式运行「网页验收」。例如让它打开 `http://localhost:3000/settings`，填写测试值并保存，刷新后检查输入值。Agent 可以先跑一遍复现问题，修复后用同一个验收 ID 验证。展开卡片的「步骤与证据」可对照首次和最近复跑的结果、实际输入值和页面截图。完成卡会分别列出网页验收通过、断言失败和执行异常。截图单独保存在本机。点「复跑」会用独立浏览会话执行已保存的步骤。验收使用当前开发服务提供的页面，请保持服务运行。
+
+首次断言失败、最近复跑通过的用例会进入项目记忆。在同项目的新对话中提出「网页回归」或提到对应页面路径，Agent 可以取回用例，用当前开发地址再次申请运行。归档来源对话会将用例从召回范围移出。在记忆面板点垃圾桶可忘记它，原验收卡保留。
+
+多步任务的计划随执行进度更新。每次向模型发起下一轮请求前，BoltCode 会保存原始需求、已完成的工具批次和计划。软件意外退出后，打开原对话点「继续任务」，普通文件夹里已保存的文件工具改动支持预览与撤回。中断瞬间正在执行的命令可能已产生副作用，恢复时 Agent 会先核对工作区。模型流意外断开时会重试。渠道明确返回输出截断时，会显示错误并保留「继续任务」入口。
 
 输入框回形针支持多选，每条消息最多 4 个附件，合计 20 MB。PNG、JPEG、WebP、GIF 发送为图片，DOCX、XLSX 和 UTF-8 文本或 CSV 在本机提取内容。PDF 随受支持的接口原样发送。MP4 可用于支持视频输入的 OpenRouter 或通义兼容渠道。图片、PDF 和视频需要所选模型支持对应输入。发送时附件内容会交给当前模型，历史列表保留文件名称。
 
@@ -44,4 +48,4 @@ Windows 桌面版使用 Wails、Vue 和现有的 BoltCode Go Agent。源码沿�
 
 ## 测试
 
-在 `desktop` 目录运行 `go test ./workbench`。集成测试使用临时 Git 仓库和本地兼容模型端点，覆盖连接测试、命令确认、中断恢复和审查合并。可用 `go test ./workbench -run TestWorkspaceMemoryAcrossChatsChecksAndUndo` 单独回放双对话、检查、重启、撤回和合并。
+在 `desktop` 目录运行 `go test ./workbench`。集成测试使用临时 Git 仓库和本地兼容模型端点，覆盖连接测试、命令确认、中断恢复和审查合并。在 Windows 构建自动化组件后，可设置 `$env:BOLTCODE_NATIVE_ACCEPTANCE='1'` 并运行 `go test ./automation -run TestNativeBrowserAcceptance -count=1`，验证本机 WebView2 页面、真实截图和服务不可用时的表现。可用 `go test ./workbench -run TestWorkspaceMemoryAcrossChatsChecksAndUndo` 单独回放双对话、检查、重启、撤回和合并。

@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { ChevronDown, CircleCheck, FileJson, FileText, NotebookPen, Terminal, Trash2 } from '@lucide/vue'
 import type { WorkspaceMemory } from './native'
 
-const props = defineProps<{ memory: WorkspaceMemory }>()
+const props = defineProps<{ memory: WorkspaceMemory; editable?: boolean }>()
 const emit = defineEmits<{ delete: [id: string, name: string, projectWide: boolean] }>()
 const groups = [
   { id: 'all', label: '全部' },
@@ -14,8 +14,8 @@ type Group = typeof groups[number]['id']
 const group = ref<Group>('all')
 const body = ref<HTMLElement>()
 const counts = computed(() => {
-  const { facts, checks, toolLessons, notes } = props.memory
-  const evidence = (facts?.length ?? 0) + (checks?.length ?? 0) + (toolLessons?.length ?? 0)
+  const { facts, checks, toolLessons, notes, browserRecipes } = props.memory
+  const evidence = (facts?.length ?? 0) + (checks?.length ?? 0) + (browserRecipes?.length ?? 0) + (toolLessons?.length ?? 0)
   return { all: evidence + (notes?.length ?? 0), evidence, notes: notes?.length ?? 0 }
 })
 
@@ -75,6 +75,12 @@ function describeLesson(lesson: NonNullable<WorkspaceMemory['toolLessons']>[numb
               <strong>{{ checkLabels[check.id] || check.id }}</strong>
               <small :title="new Date(check.finishedAt).toLocaleString()">Git 快照 · {{ check.tree.slice(0, 12) }}</small>
             </div>
+          </li>
+          <li v-for="recipe in memory.browserRecipes" :key="recipe.id" class="memory-lesson">
+            <CircleCheck class="success" aria-hidden="true" />
+            <div><strong>网页回归用例</strong> <code>{{ recipe.route }}</code><small>{{ recipe.count }} 步 · 曾复现并验证修复</small></div>
+            <button v-if="editable" type="button" class="quiet-icon memory-delete" title="忘记此用例" :aria-label="'忘记用例 ' + recipe.route"
+              @click="emit('delete', 'recipe:' + recipe.id, recipe.route, true)"><Trash2 /></button>
           </li>
           <li v-for="(lesson, index) in memory.toolLessons" :key="[lesson.tool, lesson.kind, lesson.field, lesson.type].join(':')" class="memory-lesson">
             <CircleCheck class="success" aria-hidden="true" />

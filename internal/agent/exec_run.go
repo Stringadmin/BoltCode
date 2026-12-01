@@ -169,15 +169,37 @@ func (a *Agent) needsCommandApproval(command string) bool {
 	return !a.AutoAllow || isDestructive(command)
 }
 
-func (a *Agent) toolRunCommand(command string) (string, bool) {
+func (a *Agent) execRunCommand(id, original string) ToolResult {
+	command, confirm := original, a.ConfirmFn
+	result := ToolResult{ToolUseID: id}
+	if a.structuredTurn && a.ConfirmShellCorrection != nil {
+		if corrected := correctedPowerShellCommand(a.Workdir, original); corrected != "" {
+			command = corrected
+			result.effectiveCommand = corrected
+			confirm = func(cmd string) bool { return a.ConfirmShellCorrection(original, cmd) }
+		}
+	}
+	result.Content, result.IsError = a.toolRunCommand(command, confirm)
+	if result.effectiveCommand != "" {
+		result.Content = "Resolved Windows command: " + command + "\n" + result.Content
+	} else if a.structuredTurn && result.IsError {
+		result.lesson = commandFailureLesson(command, result.Content)
+		if result.lesson.Kind != "" {
+			result.Content += "\n" + result.lesson.Guidance(a.EffectiveMode())
+		}
+	}
+	return result
+}
+
+func (a *Agent) toolRunCommand(command string, confirm func(string) bool) (string, bool) {
 	// Safety: confirm before executing unless auto-allow is on. Destructive
 	// commands (rm -rf /, force-push to main, …) are ALWAYS confirmed, even
 	// under AutoAllow — a blanket "allow all" must not silently nuke the repo.
-	if a.structuredTurn && a.ConfirmFn == nil {
+	if a.structuredTurn && confirm == nil {
 		return "command confirmation is unavailable", true
 	}
-	if a.needsCommandApproval(command) && a.ConfirmFn != nil {
-		if !a.ConfirmFn(command) {
+	if a.needsCommandApproval(command) && confirm != nil {
+		if !confirm(command) {
 			return "user denied this command", true
 		}
 	}

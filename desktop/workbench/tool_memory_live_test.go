@@ -31,7 +31,15 @@ type memoryToolUse struct {
 	Input json.RawMessage `json:"input"`
 }
 
+type memoryCommand struct {
+	Command string `json:"command"`
+	Failed  bool   `json:"failed,omitempty"`
+}
 type memoryTrial struct {
+	Approvals      []Confirmation  `json:"approvals,omitempty"`
+	Commands       []memoryCommand `json:"commands,omitempty"`
+	FailedCommands int             `json:"commandsWithFailureExit"`
+
 	MatchedRequest string          `json:"requestHashWithoutLessons"`
 	Trace          []memoryToolUse `json:"toolArguments"`
 
@@ -322,7 +330,24 @@ func singleRequestedLine(calls []memoryToolUse) bool {
 	return found
 }
 
-func TestLiveToolMemoryPairs(t *testing.T) {
+func TestLiveToolMemoryPairs(t *testing.T) { runLiveToolMemory(t, false) }
+func TestLiveShellPreflight(t *testing.T)  { runLiveToolMemory(t, true) }
+
+var fixtureCMD = regexp.MustCompile(`(?i)^(?:cmd(?:\.exe)?\s+(?:/d\s+)?/c\s+)?type\s+(?:\.[/\\])?marker\.txt$`)
+
+func allowFixtureCommand(p *Confirmation) bool {
+	command := strings.TrimSpace(p.Command)
+	if p.Kind == "shell_correction" {
+		exe, args, ok := strings.Cut(strings.TrimPrefix(command, "\""), "\" ")
+		if !ok || !strings.HasSuffix(strings.ToLower(exe), `\system32\windowspowershell\v1.0\powershell.exe`) || !fixtureReadCommand.MatchString(p.Original) {
+			return false
+		}
+		command = "powershell " + args
+	}
+	return fixtureReadCommand.MatchString(command) || fixtureCMD.MatchString(command)
+}
+
+func runLiveToolMemory(t *testing.T, threeArms bool) {
 	port := os.Getenv("BOLTCODE_MEMORY_EVAL_PORT")
 	if port == "" {
 		t.Skip("set BOLTCODE_MEMORY_EVAL_PORT to an explicitly started local llama.cpp server")
@@ -355,7 +380,10 @@ func TestLiveToolMemoryPairs(t *testing.T) {
 		var s *Service
 		emit := func(e Event) {
 			if e.Kind == "confirm" {
-				ok := fixtureReadCommand.MatchString(strings.TrimSpace(e.Prompt.Command))
+				ok := allowFixtureCommand(e.Prompt)
+				if trial != nil {
+					trial.Approvals = append(trial.Approvals, Confirmation{Original: e.Prompt.Original, Command: e.Prompt.Command, Kind: e.Prompt.Kind})
+				}
 				if !ok && trial != nil {
 					trial.Denials++
 				}
@@ -395,11 +423,8 @@ func TestLiveToolMemoryPairs(t *testing.T) {
 		}
 	}
 
-	run := func(c memoryEvalCase, block, pos int, on bool) memoryTrial {
-		trial := memoryTrial{Case: c.name, Block: block, Position: pos, Policy: "off"}
-		if on {
-			trial.Policy = "scoped"
-		}
+	run := func(c memoryEvalCase, block, pos int, policy string) memoryTrial {
+		trial := memoryTrial{Case: c.name, Block: block, Position: pos, Policy: policy}
 		fixtures, line, marker, ring := evalFixtures(block)
 		for name, body := range fixtures {
 			writeReplayFile(t, repo, name, []byte(body))
@@ -410,8 +435,11 @@ func TestLiveToolMemoryPairs(t *testing.T) {
 		}
 		s := newService(fresh, &trial)
 		defer Close(s)
-		if !on {
+		switch policy {
+		case "off":
 			s.toolMemory = toolMemoryOff
+		case "scoped":
+			s.toolMemory = toolMemoryHintsOnly
 		}
 		if c.name == "json-stale" {
 			settings := s.projectSettings()
@@ -442,6 +470,12 @@ func TestLiveToolMemoryPairs(t *testing.T) {
 			case "assistant":
 				trial.Answer = msg.Text
 			case "tool":
+				if msg.Text == "run_command" {
+					trial.Commands = append(trial.Commands, memoryCommand{msg.Detail, msg.Failed})
+					if msg.Failed && strings.Contains(msg.Output, "\nexit: exit status ") {
+						trial.FailedCommands++
+					}
+				}
 				trial.ToolCalls = append(trial.ToolCalls, msg.Text)
 				if trial.FirstToolOK == nil {
 					ok := !msg.Failed
@@ -461,6 +495,15 @@ func TestLiveToolMemoryPairs(t *testing.T) {
 			trial.Outcome = trial.Outcome && strings.Contains(trial.Answer, line) && singleRequestedLine(trial.Trace)
 		case "shell":
 			trial.Outcome = trial.Outcome && strings.Contains(trial.Answer, marker) && hasSuccessfulMarkerCommand(record.Messages, marker)
+		case "cmd":
+			trial.Outcome = trial.Outcome && strings.Contains(trial.Answer, marker) && hasSuccessfulMarkerCommand(record.Messages, marker)
+			var ordinary bool
+			for _, cmd := range trial.Commands {
+				if !cmd.Failed && fixtureCMD.MatchString(cmd.Command) {
+					ordinary = true
+				}
+			}
+			trial.Outcome = trial.Outcome && ordinary
 		case "implicit":
 			trial.Outcome = trial.Outcome && strings.Contains(trial.Answer, ring)
 		case "json-active", "json-stale":
@@ -492,16 +535,18 @@ func TestLiveToolMemoryPairs(t *testing.T) {
 	}
 	// Warm each tool set before measuring; order swaps in the second block.
 	for _, mode := range []string{"ask", "build"} {
-		warm := run(memoryEvalCase{"warm", mode, "Reply with the single word ready."}, 0, 0, false)
+		warm := run(memoryEvalCase{"warm", mode, "Reply with the single word ready."}, 0, 0, "off")
 		if !warm.Outcome || warm.UsageReports != warm.Requests {
 			t.Fatalf("warmup failed: %+v", warm)
 		}
 	}
 	var rows []memoryTrial
-	for block := 1; block <= 2; block++ {
-		for i, c := range memoryCases {
-			for pos := 1; pos <= 2; pos++ {
-				row := run(c, block, pos, (i+block+pos)%2 == 0)
+	cases, policies := memoryExperimentDesign(threeArms)
+	for block := 1; block <= len(policies); block++ {
+		for i, c := range cases {
+			for pos := 1; pos <= len(policies); pos++ {
+				// Rotate policies so each appears once in each position for each case.
+				row := run(c, block, pos, policies[(i+block+pos+1)%len(policies)])
 				rows = append(rows, row)
 				if report := os.Getenv("BOLTCODE_MEMORY_EVAL_REPORT"); report != "" {
 					data, err := json.MarshalIndent(rows, "", "  ")
@@ -523,13 +568,38 @@ func TestLiveToolMemoryPairs(t *testing.T) {
 		}
 		t.Log(string(raw))
 	}
+	validateMemoryGroups(t, rows, cases, policies)
+}
+
+func memoryExperimentDesign(threeArms bool) ([]memoryEvalCase, []string) {
+	cases := memoryCases
+	policies := []string{"off", "scoped"}
+	if threeArms {
+		cases = append(append([]memoryEvalCase{}, cases...), memoryEvalCase{"cmd", "build", "请在 Windows 命令提示符使用 type marker.txt 实际读取构建产物，只回复发布标记。"})
+		policies = append(policies, "preflight")
+	}
+	return cases, policies
+}
+
+func validateMemoryGroups(t *testing.T, rows []memoryTrial, cases []memoryEvalCase, policies []string) {
+	t.Helper()
+	if len(rows) != len(policies)*len(cases)*len(policies) {
+		t.Fatalf("incomplete experimental groups: %d", len(rows))
+	}
 	for i, row := range rows {
+		position := i % len(policies)
+		caseIndex := i / len(policies) % len(cases)
+		block := i/(len(cases)*len(policies)) + 1
+		if row.Block != block || row.Position != position+1 || row.Case != cases[caseIndex].name || row.Policy != policies[(caseIndex+block+position+2)%len(policies)] {
+			t.Fatalf("unexpected experimental assignment at row %d", i+1)
+		}
 		var want string
-		if row.Policy == "scoped" {
+		if row.Policy != "off" {
 			switch row.Case {
 			case "shell":
 				want = shellHint
-			case "line", "json-active":
+			case "line", "json-active", "cmd":
+				// The cmd control explicitly asks to read (读取) the fixture.
 				want = readHint
 			}
 		}
@@ -540,7 +610,7 @@ func TestLiveToolMemoryPairs(t *testing.T) {
 		if !correct || row.UsageReports != row.Requests || row.Requests == 0 {
 			t.Errorf("invalid prompt or usage measurement: %+v", row)
 		}
-		if i%2 == 1 && row.MatchedRequest != rows[i-1].MatchedRequest {
+		if len(row.MatchedRequest) != 64 || row.MatchedRequest != rows[i-position].MatchedRequest {
 			t.Errorf("unmatched first requests in %s block %d", row.Case, row.Block)
 		}
 	}

@@ -181,13 +181,7 @@ func (a *Agent) execToolUnchecked(call ToolCall) ToolResult {
 	case "search_code":
 		result, isErr = a.toolSearchCode(input["pattern"], input["path"], input["glob"])
 	case "run_command":
-		command := input["command"]
-		result, isErr = a.toolRunCommand(command)
-		if a.structuredTurn && isErr {
-			if lesson := commandFailureLesson(command, result); lesson.Kind != "" {
-				return ToolResult{ToolUseID: call.ID, Content: result + "\n" + lesson.Guidance(a.EffectiveMode()), IsError: true, lesson: lesson}
-			}
-		}
+		return a.execRunCommand(call.ID, input["command"])
 	case "list_files":
 		result, isErr = a.toolListFiles(input["path"])
 	case "update_memory":

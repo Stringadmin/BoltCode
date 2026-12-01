@@ -34,7 +34,7 @@ func TestRunCommandUsesInjectedRunner(t *testing.T) {
 	runner := &fakeRunner{output: []byte("build ok\n")}
 	a := &Agent{ExecEnv: ExecEnv{Workdir: `C:\fake\proj`, Runner: runner}}
 
-	out, isErr := a.toolRunCommand("go build ./...")
+	out, isErr := a.toolRunCommand("go build ./...", a.ConfirmFn)
 	if isErr || out != "build ok" {
 		t.Fatalf("out=%q isErr=%v", out, isErr)
 	}
@@ -52,7 +52,7 @@ func TestRunCommandReportsRunnerError(t *testing.T) {
 	runner := &fakeRunner{output: []byte("boom"), err: errors.New("exit status 1")}
 	a := &Agent{ExecEnv: ExecEnv{Workdir: `C:\fake\proj`, Runner: runner}}
 
-	out, isErr := a.toolRunCommand("false")
+	out, isErr := a.toolRunCommand("false", a.ConfirmFn)
 	if !isErr || !strings.Contains(out, "boom") || !strings.Contains(out, "exit status 1") {
 		t.Fatalf("out=%q isErr=%v", out, isErr)
 	}

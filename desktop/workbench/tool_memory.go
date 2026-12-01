@@ -15,6 +15,7 @@ const (
 	toolMemoryOff
 	toolMemoryBaseline
 	toolMemoryEnvironment
+	toolMemoryHintsOnly // historical scoped prompting, for the live comparison
 )
 
 type toolRecoveryRecord struct {
@@ -51,25 +52,29 @@ func (s *Service) rememberToolLessons(learned []agent.ToolLesson, config agent.C
 	s.setProjectSettings(settings)
 }
 
-func (s *Service) toolLessonsForTurn(baseline []agent.ToolLesson, config agent.Config, prompt string, references []string) []agent.ToolLesson {
+func (s *Service) toolLessonsForTurn(baseline []agent.ToolLesson, config agent.Config, prompt string, references []string) (selected []agent.ToolLesson, shellPreflight bool) {
 	switch s.toolMemory {
 	case toolMemoryOff:
-		return nil
+		return nil, false
 	case toolMemoryBaseline:
-		return baseline
+		return baseline, false
 	}
 	prompt = strings.ToLower(prompt)
-	var selected []agent.ToolLesson
 	for _, record := range s.projectSettings().ToolRecovery {
 		lesson := record.Lesson
 		if !slices.Contains(baseline, lesson) || record.Environment != lesson.EnvironmentKey(config) {
 			continue
 		}
+		// The command itself supplies the runtime relevance signal, even when the user
+		// did not mention a shell in the request.
+		if s.toolMemory == toolMemoryScoped && lesson.Tool == "run_command" && lesson.Kind == "windows_shell" {
+			shellPreflight = true
+		}
 		if s.toolMemory == toolMemoryEnvironment || relevantToolLesson(lesson, prompt, len(references) > 0) {
 			selected = append(selected, lesson)
 		}
 	}
-	return selected
+	return selected, shellPreflight
 }
 
 func relevantToolLesson(lesson agent.ToolLesson, prompt string, hasReferences bool) bool {

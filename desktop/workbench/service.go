@@ -122,9 +122,10 @@ type State struct {
 }
 
 type Confirmation struct {
-	ID      string `json:"id"`
-	Command string `json:"command"`
-	Kind    string `json:"kind,omitempty"`
+	Original string `json:"original,omitempty"`
+	ID       string `json:"id"`
+	Command  string `json:"command"`
+	Kind     string `json:"kind,omitempty"`
 }
 
 type Event struct {
@@ -555,7 +556,8 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 	var memory *WorkspaceMemory
 	memoryContext, conversationContext := "", ""
 	resolved := s.workspaceMemory(thread, workdir, true, mode)
-	resolved.ToolLessons = s.toolLessonsForTurn(resolved.ToolLessons, *config, prompt, references)
+	var shellPreflight bool
+	resolved.ToolLessons, shellPreflight = s.toolLessonsForTurn(resolved.ToolLessons, *config, prompt, references)
 	if mode == agent.ModeBuild && s.desktopHost != nil && thread.BrowserPermission != browserOff {
 		resolved.BrowserRecipes = recipesForTurn(s.projectBrowserRecipes(), prompt)
 	}
@@ -618,6 +620,11 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 		return s.checkpointTurn(id, messageIndex, history, recorder, turnID)
 	}
 	engine.ConfirmFn = func(command string) bool { return s.confirm(ctx, run, command) }
+	if shellPreflight && mode == agent.ModeBuild {
+		engine.ConfirmShellCorrection = func(original, command string) bool {
+			return s.requestConfirmation(ctx, run, &Confirmation{Kind: "shell_correction", Command: command, Original: original})
+		}
+	}
 	engine.DesktopTools = s.desktopTools(run, func(kind, description string) bool {
 		return s.confirmAction(ctx, run, kind, description)
 	})
@@ -765,10 +772,14 @@ func (s *Service) confirm(ctx context.Context, run *execution, command string) b
 }
 
 func (s *Service) confirmAction(ctx context.Context, run *execution, kind, command string) bool {
+	return s.requestConfirmation(ctx, run, &Confirmation{Command: command, Kind: kind})
+}
+
+func (s *Service) requestConfirmation(ctx context.Context, run *execution, prompt *Confirmation) bool {
 	if ctx.Err() != nil {
 		return false
 	}
-	prompt := &Confirmation{ID: idgen.New("a"), Command: command, Kind: kind}
+	prompt.ID = idgen.New("a")
 	decision := make(chan bool, 1)
 	s.mu.Lock()
 	run.prompt, run.decision = prompt, decision

@@ -457,10 +457,10 @@ button.undo-trigger:hover { color: var(--active); background: var(--tint); }
 .markdown:has(table) { overflow-x: auto; }
 .markdown td, .markdown th { border: 1px solid var(--line); padding: 4px 7px; }
 .turn-process { margin-inline-start: var(--turn-inset); min-width: 0; color: var(--muted); font-size: 12px; }
-.turn-process summary { display: flex; align-items: center; gap: 7px; width: fit-content; max-width: 100%; border-radius: 6px; padding: 3px 7px; cursor: pointer; list-style: none; }
+.turn-process summary, .original-command summary { display: flex; align-items: center; gap: 7px; width: fit-content; max-width: 100%; border-radius: 6px; padding: 3px 7px; cursor: pointer; list-style: none; }
 .turn-process > summary { border: 1px solid var(--line); background: var(--paper); }
-.turn-process summary::-webkit-details-marker { display: none; }
-.turn-process summary:hover { color: var(--ink); background: var(--tint); }
+.turn-process summary::-webkit-details-marker, .original-command summary::-webkit-details-marker { display: none; }
+.turn-process summary:hover, .original-command summary:hover { color: var(--ink); background: var(--tint); }
 .process-elapsed { padding-inline-start: 7px; border-inline-start: 1px solid var(--line); color: var(--muted); font-variant-numeric: tabular-nums; }
 .activity-chevron, .tool-output summary svg { transition: transform var(--motion) var(--ease); }
 .turn-process[open] > summary .activity-chevron, .tool-output[open] summary svg { transform: rotate(180deg); }
@@ -469,7 +469,7 @@ button.undo-trigger:hover { color: var(--active); background: var(--tint); }
 .process-note { padding-block: 3px; font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
 .process-tool { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 7px; overflow-wrap: anywhere; }
 .process-tool code { min-width: 0; }
-.turn-process svg { width: 14px; height: 14px; }
+.turn-process svg, .original-command svg { width: 14px; height: 14px; }
 .tool-output { flex: 0 0 100%; padding-left: 21px; }
 .tool-output-body { position: relative; }
 .tool-output-body .copy-button { position: absolute; top: 2px; right: 3px; background: var(--paper); }
@@ -688,6 +688,7 @@ button.undo-trigger:hover { color: var(--active); background: var(--tint); }
 .resolved button { margin-left: auto; color: var(--ink); }
 .approval { border-color: var(--active); }
 .approval strong { display: inline-flex; align-items: center; gap: 6px; }
+.approval .original-command { padding: 0; margin-top: 4px; font-size: 12px; color: var(--muted); }
 .approval code { display: block; white-space: pre-wrap; margin-top: 3px; max-height: 18dvh; overflow: auto; }
 .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; margin-left: auto; }
 

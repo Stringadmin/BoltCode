@@ -245,10 +245,11 @@ type ToolCall struct {
 
 // ToolResult is what we send back after executing a tool.
 type ToolResult struct {
-	ToolUseID string `json:"tool_use_id"`
-	Content   string `json:"content"`
-	IsError   bool   `json:"is_error,omitempty"`
-	lesson    ToolLesson
+	effectiveCommand string // resolved command for the desktop activity history
+	ToolUseID        string `json:"tool_use_id"`
+	Content          string `json:"content"`
+	IsError          bool   `json:"is_error,omitempty"`
+	lesson           ToolLesson
 	// Diff carries a compact before→after preview for edit operations. It is
 	// NOT sent to the AI (json:"-"); it's only used by printToolResult to give
 	// the user immediate visual feedback of what changed.

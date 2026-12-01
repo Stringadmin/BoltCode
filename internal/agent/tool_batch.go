@@ -75,6 +75,9 @@ func (a *Agent) finishToolExecution(execution toolExecution) (map[string]interfa
 		IsError:  execution.result.IsError,
 		Duration: execution.elapsed,
 	}
+	if execution.result.effectiveCommand != "" {
+		finishedEvent.Detail = execution.result.effectiveCommand
+	}
 	a.addPlanState(&finishedEvent)
 	a.emit(finishedEvent)
 	return map[string]interface{}{

@@ -56,7 +56,8 @@ export interface Chat {
 export interface Approval {
   id: string
   command: string
-  kind?: 'preview_start' | 'browser' | 'browser_access' | 'browser_verify' | 'desktop'
+  original?: string
+  kind?: 'shell_correction' | 'preview_start' | 'browser' | 'browser_access' | 'browser_verify' | 'desktop'
 }
 
 export interface DesktopWindow { id: string; title: string }

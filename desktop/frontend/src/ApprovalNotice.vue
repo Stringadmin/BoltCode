@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Globe, Monitor, Terminal } from '@lucide/vue'
+import { ChevronDown, Globe, Monitor, Terminal } from '@lucide/vue'
 import type { Approval } from './native'
 
 const props = defineProps<{ approval: Approval }>()
@@ -9,6 +9,7 @@ const emit = defineEmits<{ answer: [allowed: boolean] }>()
 const browserAccess = computed(() => props.approval.kind === 'browser_access')
 const title = computed(() => {
   switch (props.approval.kind) {
+    case 'shell_correction': return '按项目记忆改用 PowerShell？'
     case 'browser_access': return '允许 Agent 本轮使用浏览器？'
     case 'preview_start': return '启动本地项目预览？'
     case 'browser_verify': return '运行本地网页验收？'
@@ -22,7 +23,8 @@ const title = computed(() => {
 <template>
   <div class="approval">
     <div><strong><Globe v-if="browserAccess || approval.kind === 'browser' || approval.kind === 'browser_verify'" /><Monitor v-else-if="approval.kind === 'desktop'" /><Terminal v-else />
-      {{ title }}</strong><code>{{ approval.command }}</code></div>
+      {{ title }}</strong><code>{{ approval.command }}</code>
+      <details v-if="approval.original" class="tool-output original-command"><summary>模型原命令<ChevronDown aria-hidden="true" /></summary><code>{{ approval.original }}</code></details></div>
     <div class="actions">
       <button class="action outline" type="button" @click="emit('answer', false)">拒绝</button>
       <button class="action primary" type="button" @click="emit('answer', true)">{{ browserAccess ? '仅本轮允许' : '允许' }}</button>

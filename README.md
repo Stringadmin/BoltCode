@@ -2,23 +2,39 @@
 
 # ⚡ BoltCode
 
-**A built-in AI coding agent with an optional git-native team collaboration layer.**
+**A coding agent that remembers how a fix was verified in your project.**
 
-Solo mode works out of the box — one person + one AI agent.
-Team mode adds worktree-isolated multi-agent review: AI proposes, humans approve and merge.
-
-[Install](#install) · [Quick Start](#quick-start) · [Docs](docs/manual.md) · [中文](#中文)
+[Desktop candidate](https://github.com/Stringadmin/BoltCode/blob/6aaae34e97033b2b57bdd031194af014e7209d5a/desktop/README.md) · [Memory](#how-project-memory-works) · [Benchmark](#same-model-two-agents) · [CLI quick start](#quick-start) · [中文简介](#中文简介)
 
 </div>
 
----
+## How project memory works
 
-## Why BoltCode
+Open a folder and ask BoltCode to make a change. In the Windows desktop candidate, a verified tool repair can carry over to a new chat, even after you close and reopen the app. Open **Workspace memory** beside the composer to see the failed call, the successful retry and what happened on later uses.
 
-Most AI coding tools are single-player. When a team uses them, collaboration falls back to
-manual PRs with no link between the AI's intent and the diff it produced.
+For example, a model sent `Get-Content marker.txt` to `cmd.exe`. The call failed. The model retried with `powershell -Command "Get-Content marker.txt"` and read the expected marker. BoltCode saved that verified repair in the project. When a later chat proposed a similar bare PowerShell query in the same environment, BoltCode supplied the interpreter before execution. In restricted access mode, the approval shows the complete command and lets you expand the model's original proposal. [Three-chat desktop trace](https://github.com/Stringadmin/BoltCode/blob/6aaae34e97033b2b57bdd031194af014e7209d5a/docs/research/memory-lifecycle.md)
 
-BoltCode binds them together:
+- **Recall has a scope.** Tool repairs are matched to the project, model, provider endpoint and tool environment. Parameter-format lessons supply hints. A verified Windows shell repair can also correct a supported single read-only query before execution.
+- **Each use leaves evidence.** The panel counts turns with a selected hint separately from command corrections that succeeded, failed, were denied or were interrupted. You can inspect and delete a project lesson.
+- **The effect can be tested.** In a separate controlled test, the same model received the same verified shell lesson. With hinting alone, its first command succeeded in **0/3** PowerShell reads. With pre-execution correction, it succeeded in **3/3**. Total model requests for those reads fell from **9 to 6**. Nine ordinary cmd control reads ran as submitted. [Controls, raw data and reproduction steps](https://github.com/Stringadmin/BoltCode/blob/6aaae34e97033b2b57bdd031194af014e7209d5a/docs/research/shell-preflight.md)
+
+## Same model, two agents
+
+OpenCode 1.19.6 and BoltCode 0.2.0-rc.4 used the same local Qwen3-Coder model and the same three Windows tasks. Each started with empty project memory. The chart totals nine trials per agent. [Model specification](https://huggingface.co/Qwen/Qwen3-Coder-30B-A3B-Instruct)
+
+![OpenCode and BoltCode on identical tasks. Tasks passed 5/9 and 6/9, input tokens 228,649 and 106,548, and failed shell calls 1 and 3, respectively.](docs/research/harness-comparison/comparison.png)
+
+BoltCode used fewer input tokens in this sample. OpenCode had fewer failed shell calls. On the second read, both agents returned the correct marker in all three projects but used a file tool despite an explicit request to run a terminal command. Neither earned credit for those turns. The head-to-head measures the complete agents. The controlled test above isolates the contribution of memory. [Scoring, tool traces and benchmark scripts](docs/research/harness-comparison/README.md)
+
+## 中文简介
+
+BoltCode 的桌面端会把一次真实的工具失败和随后验证成功的修复关联起来，作为当前项目的经验。重启后开新对话，仍能在匹配的模型和工具环境中复用。输入框旁的「工作区记忆」可查看学习来源、最近修正的命令和使用结果。提示被选入、命令实际成功、用户拒绝执行分别记录。[桌面使用指南](https://github.com/Stringadmin/BoltCode/blob/6aaae34e97033b2b57bdd031194af014e7209d5a/desktop/README.md)
+
+The desktop results above use the pinned research candidate. The default branch also provides the CLI and Git worktree collaboration described below. [Tested source tree](https://github.com/Stringadmin/BoltCode/tree/6aaae34e97033b2b57bdd031194af014e7209d5a)
+
+## CLI and team workflows
+
+Use the CLI for a solo session or give each team task its own Git worktree and review the resulting changes before merging.
 
 - **Built-in AI agent** — calls the LLM API directly (Anthropic / OpenAI-compatible), executes
   tools (read/write/edit/search/run), streams output. No external AI CLI required.

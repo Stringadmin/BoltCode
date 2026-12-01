@@ -61,17 +61,17 @@ func TestShellCorrectionApprovalMatchesRunner(t *testing.T) {
 	args, _ := json.Marshal(map[string]string{"command": original})
 	call := ToolCall{Name: "run_command", ID: "cmd", Input: args}
 	res := a.ExecTool(call)
-	if confirmCalls != 1 || !res.IsError || runner.command != "" || !strings.Contains(res.Content, "denied") {
+	if res.correctionOutcome != "denied" || confirmCalls != 1 || !res.IsError || runner.command != "" || !strings.Contains(res.Content, "denied") {
 		t.Fatalf("denied run: %+v", res)
 	}
 	allow = true
 	res = a.ExecTool(call)
-	if confirmCalls != 2 || res.IsError || shown != runner.command || res.effectiveCommand != shown || !strings.Contains(res.Content, shown) {
+	if res.correctionOutcome != "succeeded" || confirmCalls != 2 || res.IsError || shown != runner.command || res.effectiveCommand != shown || !strings.Contains(res.Content, shown) {
 		t.Fatalf("execution differs from approval: %q %+v", shown, res)
 	}
 	a.AutoAllow = true
 	res = a.ExecTool(call)
-	if confirmCalls != 2 || res.IsError || res.effectiveCommand != shown {
+	if res.correctionOutcome != "succeeded" || confirmCalls != 2 || res.IsError || res.effectiveCommand != shown {
 		t.Fatal("full access changed authorization semantics")
 	}
 	out, err := osCommandRunner{hideConsole: true}.CombinedOutput(context.Background(), shown, dir, CommandEnvironment(""))
@@ -88,7 +88,18 @@ func TestShellCorrectionApprovalMatchesRunner(t *testing.T) {
 func TestShellCorrectionReportsRealFileError(t *testing.T) {
 	a := &Agent{structuredTurn: true, ExecEnv: ExecEnv{Workdir: t.TempDir(), HideConsole: true, ConfirmShellCorrection: func(string, string) bool { return true }}}
 	res := a.execRunCommand("missing", "Get-Content missing.txt")
-	if !res.IsError || res.lesson.Kind != "" || res.effectiveCommand == "" || !strings.Contains(res.Content, "exit: exit status") {
+	if res.correctionOutcome != "failed" || !res.IsError || res.lesson.Kind != "" || res.effectiveCommand == "" || !strings.Contains(res.Content, "exit: exit status") {
 		t.Fatalf("underlying error incorrectly learned as shell mismatch: %+v", res)
+	}
+}
+
+func TestStoppingCorrectionApprovalIsInterrupted(t *testing.T) {
+	a := &Agent{structuredTurn: true, ExecEnv: ExecEnv{Workdir: t.TempDir()}}
+	a.beginSession()
+	defer a.endSession()
+	a.ConfirmShellCorrection = func(string, string) bool { a.Cancel(); return false }
+	res := a.execRunCommand("stopping", "Get-Content marker.txt")
+	if !res.IsError || res.correctionOutcome != "interrupted" {
+		t.Fatalf("stopped during approval: %+v", res)
 	}
 }

@@ -1502,7 +1502,7 @@ onUnmounted(() => {
                   :disabled="controlsBusy" @click="openDesktopTools"><Monitor /></button>
                 <button class="mention-toggle" type="button" aria-label="添加附件" title="添加图片、文档、表格或视频"
                   :disabled="picking || composerBlocked || attachments.length >= 4" @click="addAttachments"><Paperclip /></button>
-                <details v-if="(chat?.branch || chat?.folderWorkspace) && (!controlsBusy || (managing && removalTarget?.kind === 'memory'))"
+                <details v-if="chat && (!controlsBusy || (managing && removalTarget?.kind === 'memory'))"
                   ref="memoryMenu" class="workspace-memory-menu" @toggle.self="loadWorkspaceMemory()">
                   <summary class="mention-toggle" aria-label="工作区记忆" title="工作区记忆" aria-controls="workspace-memory-panel"><History /></summary>
                   <section id="workspace-memory-panel" class="workspace-memory-popover" aria-labelledby="workspace-memory-heading">
@@ -1513,7 +1513,7 @@ onUnmounted(() => {
                     <p v-if="memoryError" class="memory-empty" role="status">{{ memoryError }}</p>
                     <p v-else-if="!workspaceMemory" class="memory-empty" role="status">正在读取记忆…</p>
                     <p v-else-if="!workspaceMemory.facts?.length && !workspaceMemory.checks?.length && !workspaceMemory.toolLessons?.length && !workspaceMemory.browserRecipes?.length && !workspaceMemory.notes?.length"
-                      class="memory-empty">这条对话暂无记忆。</p>
+                      class="memory-empty">暂无项目经验或对话笔记。</p>
                     <WorkspaceMemoryList v-else :memory="workspaceMemory" editable @delete="confirmMemoryRemoval" />
                   </section>
                 </details>

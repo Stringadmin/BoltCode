@@ -160,6 +160,25 @@ func TestToolRepairsBecomeProjectLessons(t *testing.T) {
 		strings.Contains(prompt, "run_command") || strings.Contains(prompt, "README.md") {
 		t.Fatalf("wrong lesson context in new Ask chat: %q", prompt)
 	}
+	for i, lesson := range memory.ToolLessons {
+		d := memory.LessonDetails[memory.ToolLessonIDs[i]]
+		if d.SourceTitle == "" || d.Failure == "" || d.Repair == "" || d.LastOutcome != "" {
+			t.Fatalf("missing learning trail for %v: %+v", lesson, d)
+		}
+	}
+	latest, err := service.ReadWorkspaceMemory(second.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, lesson := range memory.ToolLessons {
+		want := 0
+		if lesson.Tool == "read_file" {
+			want = 1
+		}
+		if got := latest.LessonDetails[memory.ToolLessonIDs[i]].Hinted; got != want {
+			t.Errorf("%s selected in %d prompts, want %d", lesson.Kind, got, want)
+		}
+	}
 	if len(memory.ToolLessonIDs) != len(expected) {
 		t.Fatalf("deletion IDs = %d, want %d", len(memory.ToolLessonIDs), len(expected))
 	}

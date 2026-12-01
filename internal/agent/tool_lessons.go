@@ -168,31 +168,33 @@ func commandFailureLesson(command, output string) ToolLesson {
 }
 
 type toolRepairAttempt struct {
+	id     string
 	lesson ToolLesson
 	input  string
 	round  int
 }
 
-func (a *Agent) observeToolRepair(call ToolCall, result ToolResult) {
+func (a *Agent) observeToolRepair(call ToolCall, result ToolResult) (ToolLesson, string) {
 	if a.toolRepairAttempts == nil {
-		return
+		return ToolLesson{}, ""
 	}
 	if result.IsError {
 		if result.lesson.Kind != "" {
 			a.toolRepairAttempts[call.Name] = toolRepairAttempt{
-				lesson: result.lesson, input: repairInput(call, result.lesson), round: a.Stats.Rounds,
+				id: call.ID, lesson: result.lesson, input: repairInput(call, result.lesson), round: a.Stats.Rounds,
 			}
 		}
-		return
+		return ToolLesson{}, ""
 	}
 	attempt, pending := a.toolRepairAttempts[call.Name]
 	if !pending || attempt.round == a.Stats.Rounds || !attempt.correctedBy(call) {
-		return
+		return ToolLesson{}, ""
 	}
 	delete(a.toolRepairAttempts, call.Name)
 	if !slices.Contains(a.LearnedToolLessons, attempt.lesson) {
 		a.LearnedToolLessons = append(a.LearnedToolLessons, attempt.lesson)
 	}
+	return attempt.lesson, attempt.id
 }
 
 func repairInput(call ToolCall, lesson ToolLesson) string {

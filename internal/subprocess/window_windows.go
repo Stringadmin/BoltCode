@@ -2,12 +2,17 @@ package subprocess
 
 import (
 	"context"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
+	"unicode/utf16"
+	"unicode/utf8"
+
+	"golang.org/x/sys/windows"
 )
 
 // SetCommandPromptLine keeps cmd.exe's shell syntax intact. The argument
@@ -41,4 +46,25 @@ func HideConsole(cmd *exec.Cmd) {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
 	cmd.SysProcAttr.CreationFlags |= createNoWindow
+}
+
+// CommandText accepts native UTF-8 output and falls back to the Windows shell
+// code page for redirected console diagnostics such as cmd.exe error messages.
+func CommandText(data []byte) string {
+	if utf8.Valid(data) || len(data) > math.MaxInt32 {
+		return string(data)
+	}
+	cp, err := windows.GetConsoleOutputCP()
+	if err != nil || cp == 0 {
+		cp = 1
+	} // CP_OEMCP for a windowless process
+	return decodeCommandText(data, cp)
+}
+func decodeCommandText(data []byte, cp uint32) string {
+	buf := make([]uint16, len(data))
+	n, err := windows.MultiByteToWideChar(cp, 0, &data[0], int32(len(data)), &buf[0], int32(len(buf)))
+	if err != nil {
+		return string(data)
+	}
+	return string(utf16.Decode(buf[:n]))
 }

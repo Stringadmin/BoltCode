@@ -23,20 +23,24 @@ const (
 
 // Event describes one user-visible runtime transition.
 type Event struct {
-	Kind        EventKind
-	Activity    string
-	ToolID      string
-	ToolName    string
-	Detail      string
-	Result      string
-	Progress    bool   // visible assistant text accompanying a tool-use response
-	Diff        string // compact before→after preview for edit/write tools
-	IsError     bool
-	Duration    time.Duration
-	PlanDone    int
-	PlanTotal   int
-	PlanCurrent string
-	PlanItems   []TodoItem
+	Kind              EventKind
+	Activity          string
+	Lesson            ToolLesson
+	RepairedFrom      string
+	OriginalCommand   string
+	CorrectionOutcome string
+	ToolID            string
+	ToolName          string
+	Detail            string
+	Result            string
+	Progress          bool   // visible assistant text accompanying a tool-use response
+	Diff              string // compact before→after preview for edit/write tools
+	IsError           bool
+	Duration          time.Duration
+	PlanDone          int
+	PlanTotal         int
+	PlanCurrent       string
+	PlanItems         []TodoItem
 }
 
 func (a *Agent) addPlanState(event *Event) {

@@ -23,6 +23,7 @@ import (
 )
 
 type Message struct {
+	Recovery        *recoveryStep    `json:"recovery,omitempty"`
 	Recovered       bool             `json:"recovered,omitempty"`
 	Plan            []agent.TodoItem `json:"plan,omitempty"`
 	BrowserCheck    *BrowserCheck    `json:"browserCheck,omitempty"`
@@ -706,6 +707,7 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 	s.active = nil
 	previousProjects := s.data.Projects
 	s.rememberToolLessons(engine.LearnedToolLessons, *config, id, messageIndex)
+	s.recordLessonUsage(thread, messageIndex, resolved.ToolLessons, *config)
 	saveErr := s.save()
 	if saveErr != nil {
 		s.data.Projects = previousProjects
@@ -850,7 +852,7 @@ func (s *Service) onAgentEvent(run *execution, event agent.Event, key string) {
 		s.mu.Lock()
 		thread, _ := s.chat(run.id)
 		thread.Messages = append(thread.Messages, Message{
-			Role: role, Text: update.Text, Detail: update.Detail, Failed: update.Failed, Output: update.Output, Progress: update.Progress,
+			Recovery: recoveryStepFromEvent(event, key), Role: role, Text: update.Text, Detail: update.Detail, Failed: update.Failed, Output: update.Output, Progress: update.Progress,
 		})
 		s.mu.Unlock()
 	}

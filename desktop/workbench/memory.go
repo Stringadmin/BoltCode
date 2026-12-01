@@ -31,12 +31,13 @@ type WorkspaceCheck struct {
 }
 
 type WorkspaceMemory struct {
-	BrowserRecipes []BrowserRecipeMemory `json:"browserRecipes,omitempty"`
-	Facts          []WorkspaceFact       `json:"facts,omitempty"`
-	Checks         []WorkspaceCheck      `json:"checks,omitempty"`
-	ToolLessons    []agent.ToolLesson    `json:"toolLessons,omitempty"`
-	ToolLessonIDs  []string              `json:"toolLessonIds,omitempty"`
-	Notes          []ConversationNote    `json:"notes,omitempty"`
+	LessonDetails  map[string]LessonDetail `json:"lessonDetails,omitempty"`
+	BrowserRecipes []BrowserRecipeMemory   `json:"browserRecipes,omitempty"`
+	Facts          []WorkspaceFact         `json:"facts,omitempty"`
+	Checks         []WorkspaceCheck        `json:"checks,omitempty"`
+	ToolLessons    []agent.ToolLesson      `json:"toolLessons,omitempty"`
+	ToolLessonIDs  []string                `json:"toolLessonIds,omitempty"`
+	Notes          []ConversationNote      `json:"notes,omitempty"`
 }
 
 type ConversationNote struct {
@@ -190,19 +191,21 @@ func (s *Service) ReadWorkspaceMemory(id string) (WorkspaceMemory, error) {
 	if err != nil {
 		return WorkspaceMemory{}, err
 	}
-	if (!thread.FolderWorkspace && thread.Start == "") || s.active != nil || s.checking != nil {
-		return WorkspaceMemory{BrowserRecipes: s.projectBrowserRecipes()}, nil
+	memory := WorkspaceMemory{}
+	if (thread.FolderWorkspace || thread.Start != "") && s.active == nil && s.checking == nil {
+		workdir, err := s.conversationPath(thread)
+		if err != nil {
+			return WorkspaceMemory{}, err
+		}
+		memory = s.workspaceMemory(thread, workdir, false, agent.ModeBuild)
 	}
-	workdir, err := s.conversationPath(thread)
-	if err != nil {
-		return WorkspaceMemory{}, err
-	}
-	memory := s.workspaceMemory(thread, workdir, false, agent.ModeBuild)
 	memory.BrowserRecipes = s.projectBrowserRecipes()
-	memory.ToolLessons = slices.Clone(s.projectSettings().ToolLessons)
+	settings := s.projectSettings()
+	memory.ToolLessons = slices.Clone(settings.ToolLessons)
 	for _, lesson := range memory.ToolLessons {
 		memory.ToolLessonIDs = append(memory.ToolLessonIDs, toolLessonID(lesson))
 	}
+	memory.LessonDetails = s.lessonDetails(settings.ToolRecovery)
 	memory.Notes = collectConversationNotes(agent.ReadProjectMemory(s.conversationMemoryPath(id)), true)
 	return memory, nil
 }

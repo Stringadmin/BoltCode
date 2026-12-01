@@ -23,6 +23,7 @@ type toolRecoveryRecord struct {
 	Environment  string           `json:"environment"`
 	ChatID       string           `json:"chatId"`
 	MessageIndex int              `json:"messageIndex"`
+	Usage        lessonUsage      `json:"usage,omitzero"`
 	RecordedAt   time.Time        `json:"recordedAt"`
 }
 
@@ -42,10 +43,16 @@ func (s *Service) rememberToolLessons(learned []agent.ToolLesson, config agent.C
 		if environment == "" {
 			continue
 		}
+		record := toolRecoveryRecord{Lesson: lesson, Environment: environment, ChatID: chatID, MessageIndex: messageIndex, RecordedAt: now}
+		for _, previous := range records {
+			if previous.Lesson == lesson && previous.Environment == environment {
+				record.Usage = previous.Usage
+			}
+		}
 		records = slices.DeleteFunc(records, func(previous toolRecoveryRecord) bool {
 			return previous.Lesson == lesson && previous.Environment == environment
 		})
-		records = append(records, toolRecoveryRecord{lesson, environment, chatID, messageIndex, now})
+		records = append(records, record)
 	}
 	settings.ToolLessons = slices.Clone(lessons[max(0, len(lessons)-maxLessons):])
 	settings.ToolRecovery = slices.Clone(records[max(0, len(records)-maxLessons):])

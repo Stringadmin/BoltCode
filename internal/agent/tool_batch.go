@@ -62,7 +62,7 @@ func (a *Agent) executeReadToolsParallel(calls []ToolCall) []toolExecution {
 }
 
 func (a *Agent) finishToolExecution(execution toolExecution) (map[string]interface{}, bool) {
-	a.observeToolRepair(execution.call, execution.result)
+	learned, from := a.observeToolRepair(execution.call, execution.result)
 	a.printToolResult(execution.call, execution.result, execution.elapsed)
 	finishedEvent := Event{
 		Kind:     EventToolFinished,
@@ -75,7 +75,16 @@ func (a *Agent) finishToolExecution(execution toolExecution) (map[string]interfa
 		IsError:  execution.result.IsError,
 		Duration: execution.elapsed,
 	}
+	finishedEvent.Lesson = execution.result.lesson
+	if learned.Kind != "" {
+		finishedEvent.Lesson, finishedEvent.RepairedFrom = learned, from
+	}
+	if finishedEvent.Lesson.Kind != "" && execution.call.Name == "run_command" {
+		finishedEvent.Detail = toolInputValue(execution.call, "command")
+	}
 	if execution.result.effectiveCommand != "" {
+		finishedEvent.OriginalCommand = toolInputValue(execution.call, "command")
+		finishedEvent.CorrectionOutcome = execution.result.correctionOutcome
 		finishedEvent.Detail = execution.result.effectiveCommand
 	}
 	a.addPlanState(&finishedEvent)

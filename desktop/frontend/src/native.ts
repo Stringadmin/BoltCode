@@ -149,7 +149,24 @@ export interface ProjectChecks {
   typecheck: string
 }
 
+export interface LessonDetail {
+  hinted: number
+  succeeded: number
+  failed: number
+  denied: number
+  interrupted: number
+  recordedAt: string
+  sourceTitle?: string
+  failure?: string
+  repair?: string
+  lastOutcome?: string
+  lastAt?: string
+  original?: string
+  command?: string
+}
+
 export interface WorkspaceMemory {
+  lessonDetails?: Record<string, LessonDetail>
   browserRecipes?: { id: string; route: string; count: number; verifiedAt: string }[]
   facts?: { key: string; value: string; source: string; version: string; firstSeen?: string }[]
   checks?: { id: string; tree: string; finishedAt: string }[]

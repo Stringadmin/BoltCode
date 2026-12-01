@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ChevronDown, CircleCheck, FileJson, FileText, NotebookPen, Terminal, Trash2 } from '@lucide/vue'
+import LessonHistory from './LessonHistory.vue'
 import type { WorkspaceMemory } from './native'
 
 const props = defineProps<{ memory: WorkspaceMemory; editable?: boolean }>()
@@ -84,7 +85,10 @@ function describeLesson(lesson: NonNullable<WorkspaceMemory['toolLessons']>[numb
           </li>
           <li v-for="(lesson, index) in memory.toolLessons" :key="[lesson.tool, lesson.kind, lesson.field, lesson.type].join(':')" class="memory-lesson">
             <CircleCheck class="success" aria-hidden="true" />
-            <div><strong>已验证的工具纠错</strong> <code>{{ lesson.tool }}</code><small>{{ describeLesson(lesson) }}</small></div>
+            <div><strong>已验证的工具纠错</strong> <code>{{ lesson.tool }}</code><small>{{ describeLesson(lesson) }}</small>
+              <LessonHistory v-if="memory.lessonDetails && memory.toolLessonIds?.[index] && memory.lessonDetails[memory.toolLessonIds[index]]"
+                :detail="memory.lessonDetails[memory.toolLessonIds[index]]" :shell="lesson.kind === 'windows_shell'" />
+            </div>
             <button v-if="memory.toolLessonIds?.[index]" type="button" class="quiet-icon memory-delete" title="删除工具经验"
               :aria-label="'删除工具经验 ' + lesson.tool + ' ' + describeLesson(lesson)"
               @click="emit('delete', memory.toolLessonIds[index], lesson.tool + ' · ' + describeLesson(lesson), true)"><Trash2 /></button>

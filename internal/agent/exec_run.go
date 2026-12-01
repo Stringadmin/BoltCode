@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/Stringadmin/BoltCode/internal/subprocess"
 )
 
 // commandTimeout caps how long a single run_command tool call may run. A hung
@@ -80,7 +82,7 @@ func (a *Agent) toolGetDiagnostics(command string) (string, bool) {
 		a.clearCurrentCancel()
 	}()
 	out, err := a.commandRunner().CombinedOutput(ctx, cmd, a.Workdir, CommandEnvironment(a.Config.APIKey))
-	result := strings.TrimSpace(string(out))
+	result := strings.TrimSpace(subprocess.CommandText(out))
 	if ctx.Err() == context.DeadlineExceeded {
 		return result + "\nexit: diagnostic timed out after 2m", true
 	}
@@ -179,8 +181,10 @@ func (a *Agent) execRunCommand(id, original string) ToolResult {
 			confirm = func(cmd string) bool { return a.ConfirmShellCorrection(original, cmd) }
 		}
 	}
-	result.Content, result.IsError = a.toolRunCommand(command, confirm)
+	content, outcome := a.toolRunCommand(command, confirm)
+	result.Content, result.IsError = content, outcome != "succeeded"
 	if result.effectiveCommand != "" {
+		result.correctionOutcome = outcome
 		result.Content = "Resolved Windows command: " + command + "\n" + result.Content
 	} else if a.structuredTurn && result.IsError {
 		result.lesson = commandFailureLesson(command, result.Content)
@@ -191,16 +195,19 @@ func (a *Agent) execRunCommand(id, original string) ToolResult {
 	return result
 }
 
-func (a *Agent) toolRunCommand(command string, confirm func(string) bool) (string, bool) {
+func (a *Agent) toolRunCommand(command string, confirm func(string) bool) (string, string) {
 	// Safety: confirm before executing unless auto-allow is on. Destructive
 	// commands (rm -rf /, force-push to main, …) are ALWAYS confirmed, even
 	// under AutoAllow — a blanket "allow all" must not silently nuke the repo.
 	if a.structuredTurn && confirm == nil {
-		return "command confirmation is unavailable", true
+		return "command confirmation is unavailable", "failed"
 	}
 	if a.needsCommandApproval(command) && confirm != nil {
 		if !confirm(command) {
-			return "user denied this command", true
+			if a.context().Err() != nil {
+				return "command interrupted", "interrupted"
+			}
+			return "user denied this command", "denied"
 		}
 	}
 	ctx, cancel := context.WithTimeout(a.context(), commandTimeout)
@@ -213,17 +220,17 @@ func (a *Agent) toolRunCommand(command string, confirm func(string) bool) (strin
 	// exfiltrate the user's API keys. We keep the rest of the env (PATH, HOME,
 	// etc.) so legitimate build/test commands still work.
 	out, err := a.commandRunner().CombinedOutput(ctx, command, a.Workdir, CommandEnvironment(a.Config.APIKey))
-	result := strings.TrimSpace(string(out))
+	result := strings.TrimSpace(subprocess.CommandText(out))
 	if ctx.Err() == context.DeadlineExceeded {
-		return fmt.Sprintf("%s\nexit: command timed out after %s", result, commandTimeout), true
+		return fmt.Sprintf("%s\nexit: command timed out after %s", result, commandTimeout), "failed"
 	}
 	if ctx.Err() == context.Canceled {
-		return "command interrupted", true
+		return "command interrupted", "interrupted"
 	}
 	if err != nil {
-		return fmt.Sprintf("%s\nexit: %v", result, err), true
+		return fmt.Sprintf("%s\nexit: %v", result, err), "failed"
 	}
-	return result, false
+	return result, "succeeded"
 }
 
 // CommandEnvironment builds the environment used by local project commands.

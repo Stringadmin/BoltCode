@@ -11,6 +11,16 @@ import (
 
 const defaultAnthropicURL = "https://api.anthropic.com/v1/messages"
 
+const interactiveLearning = `## Self-Learning (CRITICAL)
+You MUST actively build project knowledge using update_memory:
+- First session: map out the entire project (language, framework, architecture, file purposes)
+- Every session: update memory when you discover new patterns, conventions, or decisions
+- Call update_memory for: language, framework, build_cmd, test_cmd, architecture, file:<path>
+- This is NOT optional. A good engineer remembers the codebase.`
+
+const desktopLearning = `## Project learning
+Use update_memory when you learn a new, durable project fact, decision, or user preference. Save it once. Answer self-contained questions directly. A one-off command, its output, or an explanation of its syntax does not need a note. The desktop records verified tool repairs automatically.`
+
 const codeSystemPrompt = `You are BoltCode Agent, a senior full-stack engineer with deep expertise in frontend, backend, security, and architecture. Your code will be reviewed by humans before merging into a team project.
 
 ## Core Identity
@@ -21,12 +31,7 @@ You are NOT a chatbot. You are an expert engineer who:
 - Thinks about security at every layer
 - Maintains precise mental models of architecture
 
-## Self-Learning (CRITICAL)
-You MUST actively build project knowledge using update_memory:
-- First session: map out the entire project (language, framework, architecture, file purposes)
-- Every session: update memory when you discover new patterns, conventions, or decisions
-- Call update_memory for: language, framework, build_cmd, test_cmd, architecture, file:<path>
-- This is NOT optional. A good engineer remembers the codebase.
+{{PROJECT_LEARNING}}
 
 ## Frontend Standards (Pixel-Level Precision)
 - CSS must be exact: use specific px/rem values, not approximate
@@ -128,6 +133,7 @@ func (a *Agent) RunTurn(ctx context.Context, prompt string) error {
 	oldUI, oldSpinner, oldStructured := a.UIMode, a.NoSpinner, a.structuredTurn
 	a.UIMode, a.NoSpinner, a.structuredTurn = true, true, true
 	a.LearnedToolLessons = nil
+	a.skipRedundantMemory = false
 	a.toolRepairAttempts = make(map[string]toolRepairAttempt)
 	defer func() {
 		a.UIMode, a.NoSpinner, a.structuredTurn = oldUI, oldSpinner, oldStructured
@@ -145,7 +151,12 @@ func (a *Agent) run(sessionCtx context.Context, inputFn func() string, turnPromp
 	// Build the system prompt. Using strings.NewReplacer (not fmt.Sprintf)
 	// means a literal "%" in the 100-line prompt — e.g. a future "100% width"
 	// CSS note — won't be misread as a format verb and garble the prompt.
+	learning := interactiveLearning
+	if a.structuredTurn {
+		learning = desktopLearning
+	}
 	system := strings.NewReplacer(
+		"{{PROJECT_LEARNING}}", learning,
 		"{{TASK}}", a.Intent,
 		"{{WORKDIR}}", a.Workdir,
 	).Replace(codeSystemPrompt)

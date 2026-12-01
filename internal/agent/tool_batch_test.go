@@ -80,3 +80,28 @@ func TestParallelReadBatchPreservesErrorPairing(t *testing.T) {
 		t.Fatalf("successful result content = %#v", second["content"])
 	}
 }
+
+func TestStructuredToolEvidencePreservesOutputAndOutcome(t *testing.T) {
+	command := "echo " + strings.Repeat("x", 180)
+	args, _ := json.Marshal(map[string]string{"command": command})
+	for _, tc := range []struct {
+		name, body, wantPrefix string
+		failed                 bool
+	}{
+		{"read_file", "123", "[read_file:", false},
+		{"run_command", "123", "[run_command:", false},
+		{"run_command", "user denied this command", "user denied this command", true},
+		{"run_command", "exit: exit status 1", "exit: exit status 1", true},
+	} {
+		var event Event
+		a := &Agent{structuredTurn: true, UIMode: true, Stats: NewStats(), EventFn: func(e Event) { event = e }}
+		wire, failed := a.finishToolExecution(toolExecution{call: ToolCall{Name: tc.name, ID: "id", Input: args}, result: ToolResult{ToolUseID: "id", Content: tc.body, IsError: tc.failed}})
+		content := wire["content"].(string)
+		if failed != tc.failed || event.Result != tc.body || !strings.HasPrefix(content, tc.wantPrefix) || !strings.HasSuffix(content, tc.body) {
+			t.Errorf("%s: wire=%q event=%+v", tc.name, content, event)
+		}
+		if tc.name == "run_command" && event.Detail != command {
+			t.Error("the command history lost its full argument")
+		}
+	}
+}

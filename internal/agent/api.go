@@ -40,6 +40,10 @@ func (a *Agent) callAPI(system string) ([]byte, Usage, error) {
 	url := providerURL(a.Config)
 	mode := a.EffectiveMode()
 	system = system + "\n\n" + modeSystemInstructions(mode)
+	if a.structuredTurn && mode == ModeBuild {
+		system += "\nWhen the user asks to execute a terminal command, call run_command with the requested command and arguments. The execution method is part of the task, even for reading a file. For a plain file question use read_file. For explanations or requests not to execute, answer without running the command. Report only actions confirmed by this turn's tool results. If permission is denied, respect that decision."
+		system += "\nThe default command interpreter for run_command is " + shellName() + "."
+	}
 	tools := ToolsForMode(mode)
 	if a.FolderWorkspace {
 		tools = slices.DeleteFunc(tools, func(tool map[string]interface{}) bool {
@@ -50,6 +54,17 @@ func (a *Agent) callAPI(system string) ([]byte, Usage, error) {
 	for _, tool := range a.DesktopTools {
 		if tool.ReadOnly || mode == ModeBuild {
 			tools = append(tools, tool.Definition)
+		}
+	}
+	if a.structuredTurn && a.skipRedundantMemory {
+		tools = slices.DeleteFunc(tools, func(tool map[string]interface{}) bool { return tool["name"] == "update_memory" })
+		a.skipRedundantMemory = false
+	}
+	if a.structuredTurn && mode == ModeBuild && a.TerminalFirst && a.Stats != nil && a.Stats.Rounds == 0 {
+		tools = slices.DeleteFunc(tools, func(tool map[string]interface{}) bool { return tool["name"] != "run_command" })
+		system += "\nThe user explicitly requested the terminal. Use it for the requested operation, or ask for clarification if necessary."
+		if shellName() == "cmd" {
+			system += " Windows runs the command through cmd.exe. To execute PowerShell syntax, invoke powershell -NoProfile -NonInteractive -Command explicitly."
 		}
 	}
 	payload := buildPayloadWithTools(a.Config, system, a.Messages, tools)

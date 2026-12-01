@@ -58,8 +58,11 @@ type Agent struct {
 	// Checkpoint receives a complete provider conversation before each request.
 	Checkpoint func([]Message) error
 	// ProjectGuidance is repository text supplied by the desktop for this turn.
-	ProjectGuidance string
-	FolderWorkspace bool // Desktop workspace editing its selected folder directly.
+	ProjectGuidance     string
+	skipRedundantMemory bool
+	TerminalFirst       bool   // Prefer the requested terminal on the first desktop Build round.
+	RequestedCmdlet     string // Cmdlet named in the user's direct terminal instruction.
+	FolderWorkspace     bool   // Desktop workspace editing its selected folder directly.
 	// WorkspaceMemory contains evidence checked by the desktop at the start of this turn.
 	WorkspaceMemory    string
 	ConversationMemory string // Selected historical notes for a desktop turn.

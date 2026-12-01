@@ -103,3 +103,24 @@ func TestStoppingCorrectionApprovalIsInterrupted(t *testing.T) {
 		t.Fatalf("stopped during approval: %+v", res)
 	}
 }
+
+func TestRequestedPowerShellReadUsesNormalApprovalAndNoLessonCredit(t *testing.T) {
+	runner := &fakeRunner{output: []byte("ok")}
+	var shown string
+	allow := false
+	a := &Agent{structuredTurn: true, RequestedCmdlet: "Get-Content", ExecEnv: ExecEnv{Workdir: t.TempDir(), Runner: runner, ConfirmFn: func(command string) bool { shown = command; return allow }}}
+	const raw = "get-content example.txt"
+	r := a.execRunCommand("denied", raw)
+	if !r.IsError || runner.command != "" || !strings.Contains(shown, "powershell.exe") || r.effectiveCommand != shown || r.correctionOutcome != "" {
+		t.Fatalf("denied: %+v, shown %q", r, shown)
+	}
+	allow = true
+	r = a.execRunCommand("allowed", raw)
+	if r.IsError || r.effectiveCommand != shown || runner.command != shown || r.correctionOutcome != "" {
+		t.Fatalf("allowed: %+v", r)
+	}
+	r = a.execRunCommand("different", "Test-Path example.txt")
+	if r.effectiveCommand != "" || runner.command != "Test-Path example.txt" {
+		t.Fatalf("changed another cmdlet: %+v", r)
+	}
+}

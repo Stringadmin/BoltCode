@@ -611,11 +611,15 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 		ExecEnv:            agent.ExecEnv{Workdir: workdir, AutoAllow: s.projectSettings().FullAccess, HideConsole: true},
 		Messages:           slices.Clone(thread.History),
 		ProjectGuidance:    guidance,
+		TerminalFirst:      !continuation && len(attachments)+len(references) == 0 && explicitTerminalRequest(prompt),
 		FolderWorkspace:    thread.FolderWorkspace,
 		WorkspaceMemory:    memoryContext,
 		ConversationMemory: conversationContext,
 		ToolLessons:        resolved.ToolLessons,
 		TurnMedia:          media,
+	}
+	if engine.TerminalFirst {
+		engine.RequestedCmdlet = requestedCmdlet(prompt)
 	}
 	engine.Checkpoint = func(history []agent.Message) error {
 		return s.checkpointTurn(id, messageIndex, history, recorder, turnID)

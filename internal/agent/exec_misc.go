@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -103,6 +104,9 @@ func (a *Agent) toolUpdateMemory(key, value string) (string, bool) {
 		file := strings.TrimPrefix(key, "file:")
 		mem.FileMap[file] = value
 	case key == "preference":
+		if slices.Contains(mem.Preferences, value) {
+			return a.existingNote()
+		}
 		mem.Preferences = append(mem.Preferences, value)
 	case key == "decision":
 		// value is expected as "topic: choice". Split on the first colon so
@@ -113,8 +117,16 @@ func (a *Agent) toolUpdateMemory(key, value string) (string, bool) {
 			topic = strings.TrimSpace(value[:idx])
 			choice = strings.TrimSpace(value[idx+1:])
 		}
+		for i := len(mem.Decisions) - 1; i >= 0; i-- {
+			if mem.Decisions[i].Topic == topic {
+				if mem.Decisions[i].Choice == choice {
+					return a.existingNote()
+				}
+				break
+			}
+		}
 		mem.Decisions = append(mem.Decisions, Decision{
-			Topic: topic, Choice: choice, Date: mem.UpdatedAt.Format("2006-01-02"),
+			Topic: topic, Choice: choice, Date: time.Now().Format("2006-01-02"),
 		})
 	default:
 		return "unknown memory key: " + key, true
@@ -124,6 +136,13 @@ func (a *Agent) toolUpdateMemory(key, value string) (string, bool) {
 		return fmt.Sprintf("error saving memory: %v", err), true
 	}
 	return "memory updated: " + key, false
+}
+
+// A duplicate note is already durable. Give the desktop model a round to
+// answer or continue its task without calling the same memory tool again.
+func (a *Agent) existingNote() (string, bool) {
+	a.skipRedundantMemory = a.structuredTurn
+	return "Already recorded. Continue the task or give the user the result.", false
 }
 
 // toolTodoWrite replaces the session task plan. Each item has content + status

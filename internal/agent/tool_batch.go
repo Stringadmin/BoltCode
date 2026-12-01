@@ -79,7 +79,7 @@ func (a *Agent) finishToolExecution(execution toolExecution) (map[string]interfa
 	if learned.Kind != "" {
 		finishedEvent.Lesson, finishedEvent.RepairedFrom = learned, from
 	}
-	if finishedEvent.Lesson.Kind != "" && execution.call.Name == "run_command" {
+	if execution.call.Name == "run_command" {
 		finishedEvent.Detail = toolInputValue(execution.call, "command")
 	}
 	if execution.result.effectiveCommand != "" {
@@ -89,10 +89,19 @@ func (a *Agent) finishToolExecution(execution toolExecution) (map[string]interfa
 	}
 	a.addPlanState(&finishedEvent)
 	a.emit(finishedEvent)
+	content := execution.result.Content
+	if a.structuredTurn && !execution.result.IsError {
+		switch execution.call.Name {
+		case "read_file":
+			content = "[read_file: read directly from the filesystem; no shell command was executed by this call]\n" + content
+		case "run_command":
+			content = "[run_command: command completed with exit code 0]\n" + content
+		}
+	}
 	return map[string]interface{}{
 		"type":        "tool_result",
 		"tool_use_id": execution.result.ToolUseID,
-		"content":     execution.result.Content,
+		"content":     content,
 		"is_error":    execution.result.IsError,
 	}, execution.result.IsError
 }

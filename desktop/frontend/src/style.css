@@ -461,6 +461,7 @@ button.undo-trigger:hover { color: var(--active); background: var(--tint); }
 .turn-process > summary { border: 1px solid var(--line); background: var(--paper); }
 .turn-process summary::-webkit-details-marker, .original-command summary::-webkit-details-marker { display: none; }
 .turn-process summary:hover, .original-command summary:hover { color: var(--ink); background: var(--tint); }
+.process-evidence { color: var(--muted); font-variant-numeric: tabular-nums; }
 .process-elapsed { padding-inline-start: 7px; border-inline-start: 1px solid var(--line); color: var(--muted); font-variant-numeric: tabular-nums; }
 .activity-chevron, .tool-output summary svg { transition: transform var(--motion) var(--ease); }
 .turn-process[open] > summary .activity-chevron, .tool-output[open] summary svg { transform: rotate(180deg); }

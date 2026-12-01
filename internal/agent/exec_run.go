@@ -174,17 +174,22 @@ func (a *Agent) needsCommandApproval(command string) bool {
 func (a *Agent) execRunCommand(id, original string) ToolResult {
 	command, confirm := original, a.ConfirmFn
 	result := ToolResult{ToolUseID: id}
-	if a.structuredTurn && a.ConfirmShellCorrection != nil {
+	fields := strings.Fields(original)
+	named := a.RequestedCmdlet != "" && len(fields) > 0 && strings.EqualFold(fields[0], a.RequestedCmdlet)
+	if a.structuredTurn && (a.ConfirmShellCorrection != nil || named) {
 		if corrected := correctedPowerShellCommand(a.Workdir, original); corrected != "" {
-			command = corrected
-			result.effectiveCommand = corrected
-			confirm = func(cmd string) bool { return a.ConfirmShellCorrection(original, cmd) }
+			command, result.effectiveCommand = corrected, corrected
+			if a.ConfirmShellCorrection != nil {
+				confirm = func(cmd string) bool { return a.ConfirmShellCorrection(original, cmd) }
+			}
 		}
 	}
 	content, outcome := a.toolRunCommand(command, confirm)
 	result.Content, result.IsError = content, outcome != "succeeded"
 	if result.effectiveCommand != "" {
-		result.correctionOutcome = outcome
+		if a.ConfirmShellCorrection != nil {
+			result.correctionOutcome = outcome
+		}
 		result.Content = "Resolved Windows command: " + command + "\n" + result.Content
 	} else if a.structuredTurn && result.IsError {
 		result.lesson = commandFailureLesson(command, result.Content)

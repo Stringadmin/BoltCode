@@ -11,6 +11,20 @@ const expandedOutputs = ref(new Set<number>())
 watch(() => props.running, (running) => { if (running) rendered.value = true })
 
 const failed = computed(() => props.steps.some(step => step.role === 'tool' && step.failed))
+const toolSummary = computed(() => {
+  let reads = 0, shellCalls = 0, shellSucceeded = 0
+  for (const step of props.steps) {
+    if (step.role !== 'tool') continue
+    if (step.text === 'read_file' && !step.failed) reads++
+    if (step.text === 'run_command' || step.text === 'get_diagnostics') {
+      shellCalls++
+      if (!step.failed) shellSucceeded++
+    }
+  }
+  if (!reads && !shellCalls) return ''
+  const shell = shellCalls ? `终端成功 ${shellSucceeded}/${shellCalls}` : '未调用终端'
+  return reads ? `读取 ${reads} 次 · ${shell}` : shell
+})
 const elapsed = computed(() => {
   if (props.durationMs === undefined) return ''
   if (props.durationMs < 1000) return '不到 1 秒'
@@ -45,7 +59,7 @@ function showOutput(event: Event, index: number) {
   <details class="turn-process" :open="running" @toggle="showSteps">
     <summary>
       <ListTree aria-hidden="true" />
-      <span>执行过程</span><span v-if="elapsed" class="process-elapsed">用时 {{ elapsed }}</span>
+      <span>执行过程</span><span v-if="toolSummary" class="process-evidence" title="按本轮工具记录统计，终端调用含命令和诊断">{{ toolSummary }}</span><span v-if="elapsed" class="process-elapsed">用时 {{ elapsed }}</span>
       <CircleAlert v-if="failed" class="failure" aria-label="有步骤失败" />
       <ChevronDown class="activity-chevron" aria-hidden="true" />
     </summary>

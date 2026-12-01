@@ -147,6 +147,8 @@ type Event struct {
 }
 
 type execution struct {
+	workdir               string
+	commandEnv            []string
 	browserOutcomes       map[string]string
 	browserErrors         int
 	browserResultRecorded bool
@@ -162,6 +164,7 @@ type execution struct {
 }
 
 type Service struct {
+	previews          map[string]*projectPreview
 	mu                sync.Mutex
 	root              string
 	data              storage
@@ -321,6 +324,9 @@ func (s *Service) openRepository(path string, recentOnly bool) error {
 	if err := s.save(); err != nil {
 		s.data = previous
 		return err
+	}
+	if !sameProject(previous.Repository, root) {
+		s.stopAllPreviewsLocked()
 	}
 	s.review = nil
 	return nil
@@ -590,7 +596,7 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 		return err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	run := &execution{id: id, cancel: cancel, done: make(chan struct{})}
+	run := &execution{id: id, cancel: cancel, done: make(chan struct{}), workdir: workdir, commandEnv: agent.CommandEnvironment(config.APIKey)}
 	if s.reviewWarmCancel != nil {
 		s.reviewWarmCancel()
 	}
@@ -731,6 +737,7 @@ func Close(s *Service) {
 		s.reviewWarmCancel()
 	}
 	host := s.desktopHost
+	s.stopAllPreviewsLocked()
 	s.mu.Unlock()
 	if run != nil {
 		<-run.done

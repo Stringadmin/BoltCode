@@ -6,6 +6,7 @@ require (
 	github.com/Stringadmin/BoltCode v0.0.0
 	github.com/charmbracelet/x/ansi v0.11.6
 	github.com/wailsapp/wails/v3 v3.0.0
+	golang.org/x/sys v0.48.0
 )
 
 require (
@@ -21,7 +22,6 @@ require (
 	github.com/mattn/go-isatty v0.0.20 // indirect
 	github.com/mattn/go-runewidth v0.0.19 // indirect
 	golang.org/x/crypto v0.57.0 // indirect
-	golang.org/x/sys v0.48.0 // indirect
 )
 
 replace github.com/Stringadmin/BoltCode => ..

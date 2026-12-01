@@ -429,6 +429,7 @@ func (s *Service) Merge(id, token string) error {
 	if err := repo.Merge(commit, "BoltCode: 合并 "+thread.Title); err != nil {
 		return err
 	}
+	s.stopPreviewLocked(id)
 	thread.Merged = true
 	if err := s.save(); err != nil {
 		return fmt.Errorf("Git 已合并，保存对话状态失败: %w", err)

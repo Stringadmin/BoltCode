@@ -28,6 +28,9 @@ func (s *Service) SetChatArchived(id string, archived bool) error {
 		thread.Archived = !archived
 		return err
 	}
+	if archived {
+		s.stopPreviewLocked(id)
+	}
 	return nil
 }
 
@@ -48,6 +51,7 @@ func (s *Service) DeleteChat(id string) error {
 	if err := s.saveWithoutChats(previous, previous.Chats[index:index+1]); err != nil {
 		return err
 	}
+	s.stopPreviewLocked(id)
 	if s.review != nil && s.review.chatID == id {
 		s.review = nil
 	}
@@ -78,6 +82,7 @@ func (s *Service) ArchiveProject(path string) error {
 		return err
 	}
 	if isCurrent {
+		s.stopAllPreviewsLocked()
 		s.review = nil
 	}
 	return nil
@@ -171,6 +176,7 @@ func (s *Service) RemoveProject(path string, deleteRecords bool) error {
 		return err
 	}
 	if isCurrent {
+		s.stopAllPreviewsLocked()
 		s.review = nil
 	}
 	return nil

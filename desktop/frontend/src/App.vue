@@ -12,6 +12,7 @@ import ChatMessages from './ChatMessages.vue'
 import DesktopToolsDialog from './DesktopToolsDialog.vue'
 import FileMentions from './FileMentions.vue'
 import ModelPicker from './ModelPicker.vue'
+import PreviewControl from './PreviewControl.vue'
 import PaneDivider from './PaneDivider.vue'
 import ReviewPanel from './ReviewPanel.vue'
 import SettingsDialog from './SettingsDialog.vue'
@@ -55,6 +56,8 @@ const phase = ref('')
 const toast = ref<{ text: string; kind: 'info' | 'success' | 'error' }>()
 const streaming = ref('')
 const approval = ref<Approval>()
+const browserPanel = ref<InstanceType<typeof BrowserPanel>>()
+const previewControl = ref<InstanceType<typeof PreviewControl>>()
 const browserAvailable = ref(false)
 const browserOpen = ref(false)
 const browserView = ref<'agent' | 'manual'>('manual')
@@ -834,6 +837,9 @@ function onTurn(event: TurnEvent) {
       approval.value = undefined
       if (!localRun.value) void settleReconnectedTurn(event.chatId)
       break
+    case 'preview_changed':
+      if (event.chatId === selected.value) void previewControl.value?.refresh()
+      break
     case 'browser_started':
       browserRun.value = event.chatId
       agentBrowserReady.value = true
@@ -1107,6 +1113,14 @@ function toggleBrowser() {
   }
 }
 
+async function openProjectPreview(url: string) {
+  closeReview()
+  browserView.value = 'manual'
+  browserOpen.value = true
+  await nextTick()
+  browserPanel.value?.openPreview(url)
+}
+
 function showAgentBrowser() {
   closeReview()
   browserView.value = 'agent'
@@ -1373,6 +1387,7 @@ onUnmounted(() => {
             <FolderOpen /><span>本地文件夹</span>
           </button>
         </div>
+        <PreviewControl v-if="browserAvailable && chat" :key="chat.id" ref="previewControl" :chat-id="chat.id" @open="openProjectPreview" @error="report" />
         <button v-if="browserAvailable" ref="browserToggle" class="action outline browser-toggle" type="button" aria-label="内置浏览器"
           title="内置浏览器" :aria-expanded="browserOpen" aria-controls="browser-drawer" @click="toggleBrowser"><Globe /></button>
         <WindowControls ref="windowControls" @error="report" />
@@ -1545,7 +1560,7 @@ onUnmounted(() => {
         </Transition>
         <PaneDivider v-if="reviewSplit" v-model="reviewWidth" panel-id="changes-drawer" label="调整改动审查宽度"
           :min-width="320" :remaining-width="320" @resizing="reviewResizing = $event" @save="savePaneWidth('review-width', reviewWidth)" />
-        <BrowserPanel v-if="browserAvailable" v-model:scope="browserView" :open="browserOpen" :agent-ready="agentBrowserReady"
+        <BrowserPanel ref="browserPanel" v-if="browserAvailable" v-model:scope="browserView" :open="browserOpen" :agent-ready="agentBrowserReady"
           :agent-run="browserRun" :can-stop="browserOverlay && !!running && !stopped" @close="closeBrowser()" @stop="stop">
           <ApprovalNotice v-if="browserOverlay && approval && currentRunning" :approval="approval" @answer="answerApproval" />
         </BrowserPanel>

@@ -135,6 +135,9 @@ func (s *Service) SetDesktopAccess(id string, browser BrowserPermission, target 
 			return err
 		}
 	}
+	if browser == browserOff {
+		s.stopPreviewLocked(id)
+	}
 	if target == "" {
 		delete(s.desktopTargets, id)
 	} else {
@@ -198,6 +201,9 @@ func (s *Service) desktopTools(run *execution, approve func(string, string) bool
 		}
 		if surface == "browser" {
 			capabilities = append(capabilities, capability{"navigate", "Open an HTTP or HTTPS URL in BoltCode's browser panel. Use this for a user-requested browser task even if access has not been granted yet. The user confirms access and new origins in the conversation. Stop using the browser if the user denies access.", []string{"url"}})
+			if run.workdir != "" && managedPreviewAvailable {
+				tools = append(tools, s.previewTool(run, approve, func() bool { return browserPermission != browserOff }))
+			}
 			tools = append(tools, s.browserCheckTool(run, approve, func() bool { return browserPermission != browserOff }))
 		}
 		for _, capability := range capabilities {

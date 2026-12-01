@@ -10,6 +10,7 @@ const browserAccess = computed(() => props.approval.kind === 'browser_access')
 const title = computed(() => {
   switch (props.approval.kind) {
     case 'browser_access': return '允许 Agent 本轮使用浏览器？'
+    case 'preview_start': return '启动本地项目预览？'
     case 'browser_verify': return '运行本地网页验收？'
     case 'browser': return '允许浏览器操作？'
     case 'desktop': return '允许操作此窗口？'

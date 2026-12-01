@@ -35,12 +35,13 @@ type BrowserCheckLog struct {
 }
 
 type BrowserCheck struct {
-	Forgotten bool                `json:"forgotten,omitempty"`
-	ID        string              `json:"id"`
-	URL       string              `json:"url"`
-	Steps     []BrowserCheckStep  `json:"steps"`
-	First     BrowserCheckResult  `json:"first"`
-	Latest    *BrowserCheckResult `json:"latest,omitempty"`
+	PreviewKey string              `json:"previewKey,omitempty"`
+	Forgotten  bool                `json:"forgotten,omitempty"`
+	ID         string              `json:"id"`
+	URL        string              `json:"url"`
+	Steps      []BrowserCheckStep  `json:"steps"`
+	First      BrowserCheckResult  `json:"first"`
+	Latest     *BrowserCheckResult `json:"latest,omitempty"`
 }
 
 func browserCheckRecipe(address, input string) (BrowserCheck, error) {
@@ -190,7 +191,7 @@ func (s *Service) loadBrowserCheck(chatID, id string) (BrowserCheck, error) {
 
 func (s *Service) runBrowserCheck(ctx context.Context, chatID string, check BrowserCheck, replay bool) (BrowserCheck, error) {
 	steps, _ := json.Marshal(check.Steps)
-	validated, err := browserCheckRecipe(check.URL, string(steps))
+	_, err := browserCheckRecipe(check.URL, string(steps))
 	if err != nil {
 		return BrowserCheck{}, err
 	}
@@ -198,7 +199,17 @@ func (s *Service) runBrowserCheck(ctx context.Context, chatID string, check Brow
 		return BrowserCheck{}, err
 	}
 	result := BrowserCheckResult{Steps: []BrowserCheckLog{}}
-	raw, err := desktopCall(ctx, s.desktopHost, DesktopRequest{Operation: "browser_verify", URL: validated.URL, Value: string(steps)})
+	preview, err := s.verifyPreviewOwner(chatID, &check)
+	var raw json.RawMessage
+	if err == nil {
+		err = preview.checkListener()
+	}
+	if err == nil {
+		raw, err = desktopCall(ctx, s.desktopHost, DesktopRequest{Operation: "browser_verify", URL: check.URL, Value: string(steps)})
+		if err == nil {
+			err = preview.checkListener()
+		}
+	}
 	if ctx.Err() != nil {
 		return BrowserCheck{}, ctx.Err()
 	}

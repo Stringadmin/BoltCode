@@ -56,7 +56,7 @@ export interface Chat {
 export interface Approval {
   id: string
   command: string
-  kind?: 'browser' | 'browser_access' | 'browser_verify' | 'desktop'
+  kind?: 'preview_start' | 'browser' | 'browser_access' | 'browser_verify' | 'desktop'
 }
 
 export interface DesktopWindow { id: string; title: string }
@@ -223,7 +223,7 @@ export interface TurnEvent {
   queueId?: string
   chatId: string
   kind: 'started' | 'finished' | 'phase' | 'text_delta' | 'text_reset' | 'text' | 'tool_started' | 'tool_finished' | 'confirm' | 'confirmed' |
-    'checks_started' | 'checks_finished' | 'browser_started' | 'browser_check' | 'plan_updated'
+    'checks_started' | 'checks_finished' | 'preview_changed' | 'browser_started' | 'browser_check' | 'plan_updated'
   browserCheck?: BrowserCheck
   text?: string
   detail?: string

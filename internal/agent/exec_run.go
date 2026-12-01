@@ -79,7 +79,7 @@ func (a *Agent) toolGetDiagnostics(command string) (string, bool) {
 		cancel()
 		a.clearCurrentCancel()
 	}()
-	out, err := a.commandRunner().CombinedOutput(ctx, cmd, a.Workdir, scrubEnv(os.Environ(), a.Config.APIKey))
+	out, err := a.commandRunner().CombinedOutput(ctx, cmd, a.Workdir, CommandEnvironment(a.Config.APIKey))
 	result := strings.TrimSpace(string(out))
 	if ctx.Err() == context.DeadlineExceeded {
 		return result + "\nexit: diagnostic timed out after 2m", true
@@ -190,7 +190,7 @@ func (a *Agent) toolRunCommand(command string) (string, bool) {
 	// Scrub credentials from the child environment so an AI-run command can't
 	// exfiltrate the user's API keys. We keep the rest of the env (PATH, HOME,
 	// etc.) so legitimate build/test commands still work.
-	out, err := a.commandRunner().CombinedOutput(ctx, command, a.Workdir, scrubEnv(os.Environ(), a.Config.APIKey))
+	out, err := a.commandRunner().CombinedOutput(ctx, command, a.Workdir, CommandEnvironment(a.Config.APIKey))
 	result := strings.TrimSpace(string(out))
 	if ctx.Err() == context.DeadlineExceeded {
 		return fmt.Sprintf("%s\nexit: command timed out after %s", result, commandTimeout), true
@@ -202,6 +202,11 @@ func (a *Agent) toolRunCommand(command string) (string, bool) {
 		return fmt.Sprintf("%s\nexit: %v", result, err), true
 	}
 	return result, false
+}
+
+// CommandEnvironment builds the environment used by local project commands.
+func CommandEnvironment(apiKey string) []string {
+	return scrubEnv(os.Environ(), apiKey)
 }
 
 // scrubEnv returns a copy of env with known secret-bearing vars removed, plus

@@ -28,6 +28,12 @@ let attached = false
 let syncing = false
 let syncAgain = false
 let firstOpen = true
+let previewURL = ''
+function openPreview(url: string) {
+  previewURL = url
+  void sync()
+}
+defineExpose({ openPreview })
 let poll: ReturnType<typeof setInterval> | undefined
 let sizeObserver: ResizeObserver | undefined
 let dialogObserver: MutationObserver | undefined
@@ -65,6 +71,11 @@ async function sync() {
     update(next)
     if (attached && !ready.value) problem.value = ''
     if (attached) ready.value = true
+    if (attached && props.open && view === 'manual' && previewURL) {
+      const url = previewURL
+      previewURL = ''
+      await run('Navigate', url)
+    }
     if (attached && props.open && firstOpen) {
       firstOpen = false
       if (document.activeElement === document.body) focusAddress()
@@ -122,6 +133,7 @@ function navigate() {
 
 watch(() => props.open, (open) => {
   clearInterval(poll)
+  if (!open) previewURL = ''
   if (open) {
     poll = setInterval(sync, 350)
     void nextTick(() => { if (props.open && !controlled.value) focusAddress() })

@@ -563,6 +563,10 @@ func (a *Agent) printToolUse(tc ToolCall) {
 		printToolHeader("📝", "Write", a.displayToolPath(input["path"]))
 	case "edit_file":
 		printToolHeader("✏️", "Edit", a.displayToolPath(input["path"]))
+	case "read_go_function":
+		printToolHeader("📖", "Read Go function", input["symbol"])
+	case "edit_go_function":
+		printToolHeader("✏️", "Edit Go function", input["symbol"])
 	case "search_code":
 		printToolHeader("🔍", "Search", truncate(input["pattern"], 40))
 	case "run_command":
@@ -623,7 +627,7 @@ func (a *Agent) printToolResult(tc ToolCall, result ToolResult, elapsed time.Dur
 		if more > 0 {
 			fmt.Printf("    "+ansiDarkGray+"│"+ansiReset+"  "+ansiDim+"▸ %d more lines collapsed · full output sent to AI"+ansiReset+"\n", more)
 		}
-	case "write_file", "edit_file", "multi_edit":
+	case "write_file", "edit_file", "multi_edit", "edit_go_function":
 		// Show a compact diff preview if the tool populated one.
 		if result.Diff != "" {
 			for _, l := range strings.Split(result.Diff, "\n") {

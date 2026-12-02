@@ -16,6 +16,33 @@ var Tools = []map[string]interface{}{
 		},
 	},
 	{
+		"name":        "read_go_function",
+		"description": "Locate and read a Go function or method by name, returning its path, exact symbol and revision for edit_go_function. Search the workspace when the path is unknown. For fixes shared by several callers, inspect their common implementation.",
+		"input_schema": map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"path":   map[string]string{"type": "string", "description": "Optional workspace-relative Go file"},
+				"symbol": map[string]string{"type": "string", "description": "Function name or Receiver.Method, e.g. Store.Save"},
+			},
+			"required": []string{"symbol"},
+		},
+	},
+	{
+		"name":        "edit_go_function",
+		"description": "Insert Go statements at the start of one function or replace its body using a revision from read_go_function. The signature and other declarations are preserved. Supply only the statements inside the body, with indentation.",
+		"input_schema": map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"path":      map[string]string{"type": "string", "description": "Path from read_go_function"},
+				"symbol":    map[string]string{"type": "string", "description": "Exact Symbol from read_go_function"},
+				"revision":  map[string]string{"type": "string", "description": "Exact Revision from read_go_function"},
+				"operation": map[string]interface{}{"type": "string", "enum": []string{"insert_start", "replace_body"}},
+				"content":   map[string]string{"type": "string", "description": "Go statements only, without the enclosing braces"},
+			},
+			"required": []string{"path", "symbol", "revision", "operation", "content"},
+		},
+	},
+	{
 		"name":        "write_file",
 		"description": "Create a new file or completely overwrite an existing one. Prefer a path relative to the working directory.",
 		"input_schema": map[string]interface{}{

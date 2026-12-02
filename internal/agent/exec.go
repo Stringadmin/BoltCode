@@ -163,6 +163,14 @@ func (a *Agent) execToolUnchecked(call ToolCall) ToolResult {
 	switch call.Name {
 	case "read_file":
 		result, isErr = a.toolReadFile(input["path"], input["offset"], input["limit"])
+	case "read_go_function":
+		content, err := a.toolReadGoFunction(input["path"], input["symbol"])
+		if err != nil {
+			return ToolResult{ToolUseID: call.ID, Content: err.Error(), IsError: true}
+		}
+		return ToolResult{ToolUseID: call.ID, Content: content}
+	case "edit_go_function":
+		return a.toolEditGoFunction(call.ID, input)
 	case "write_file":
 		result, isErr = a.toolWriteFile(input["path"], input["content"])
 		// Preview the written content so file creation is visible as well.

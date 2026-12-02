@@ -96,6 +96,15 @@ func (a *Agent) toolEvent(call ToolCall) Event {
 		activity = "Reading file"
 	case "write_file":
 		activity = "Writing file"
+	case "read_go_function", "edit_go_function":
+		activity = "Reading Go function"
+		if call.Name == "edit_go_function" {
+			activity = "Editing Go function"
+		}
+		detail = toolInputValue(call, "symbol")
+		if path := toolInputValue(call, "path"); path != "" {
+			detail = a.displayToolPath(path) + " · " + detail
+		}
 	case "edit_file", "multi_edit":
 		activity = "Editing file"
 	case "search_code":

@@ -64,7 +64,7 @@ func checkpointPaths(call ToolCall) []string {
 		return strings.TrimSpace(value)
 	}
 	switch call.Name {
-	case "write_file", "edit_file", "multi_edit", "delete_file":
+	case "write_file", "edit_file", "multi_edit", "edit_go_function", "delete_file":
 		if path := stringValue("path"); path != "" {
 			return []string{path}
 		}

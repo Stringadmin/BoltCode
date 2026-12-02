@@ -37,6 +37,7 @@ const elapsed = computed(() => {
 const activityNames: Record<string, string> = {
   read_file: '读取文件', list_files: '浏览目录', search_code: '搜索代码', glob: '查找文件',
   write_file: '写入文件', edit_file: '修改文件', multi_edit: '批量修改',
+  read_go_function: '定位 Go 函数', edit_go_function: '修改 Go 函数',
   delete_file: '删除文件', rename_file: '重命名文件', run_command: '执行命令',
   get_diagnostics: '运行诊断', git_diff: '查看差异', git_status: '查看 Git 状态',
   git_commit: '提交改动', todo_write: '更新计划', update_memory: '更新项目记忆',

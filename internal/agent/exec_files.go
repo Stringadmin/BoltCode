@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -20,7 +21,7 @@ func (a *Agent) toolReadFile(path, offsetStr, limitStr string) (string, bool) {
 	if err != nil {
 		return fmt.Sprintf("error reading %s: %v", path, err), true
 	}
-	lines := strings.Split(string(data), "\n")
+	lines := strings.Split(normalizeNewlines(string(data)), "\n")
 
 	// Parse offset (1-based line number to start from).
 	offset := 0
@@ -83,20 +84,12 @@ func (a *Agent) toolEditFile(path, oldStr, newStr string) (string, bool) {
 		return fmt.Sprintf("error reading %s: %v", path, err), true
 	}
 	content := string(data)
-	count := strings.Count(content, oldStr)
-	switch count {
-	case 0:
-		return fmt.Sprintf("old_string not found in %s", path), true
-	case 1:
-		// unambiguous — apply the edit
-	default:
-		// Multiple matches: silently replacing only the first would risk
-		// editing the wrong location without the AI noticing. Surface it so
-		// the agent can provide more surrounding context to disambiguate.
-		return fmt.Sprintf("old_string matches %d locations in %s — include more surrounding context so it is unique", count, path), true
+	edit, err := findSourceEdit(content, oldStr, newStr)
+	if err != nil {
+		return fmt.Sprintf("%v in %s. Read the current lines before retrying.", err, path), true
 	}
-	updated := strings.Replace(content, oldStr, newStr, 1)
-	if err := a.fileSystem().WriteFile(full, []byte(updated), 0o644); err != nil {
+	updated := content[:edit.start] + edit.replacement + content[edit.end:]
+	if err := a.saveSourceEdit(full, data, updated); err != nil {
 		return fmt.Sprintf("error writing %s: %v", path, err), true
 	}
 	return fmt.Sprintf("edited %s", path), false
@@ -210,22 +203,29 @@ func (a *Agent) toolMultiEdit(toolUseID string, raw json.RawMessage) ToolResult 
 	}
 	content := string(data)
 
-	// Validate ALL edits before applying any, so a bad edit doesn't leave a
-	// half-modified file.
+	// Resolve every edit against the original bytes and reject overlapping spans
+	// before saving the file. A replacement cannot shadow a later match.
+	edits := make([]sourceEdit, 0, len(in.Edits))
 	for i, e := range in.Edits {
-		count := strings.Count(content, e.Old)
-		if count == 0 {
-			return ToolResult{ToolUseID: toolUseID, Content: fmt.Sprintf("edit %d: old_string not found in %s", i+1, in.Path), IsError: true}
+		edit, err := findSourceEdit(content, e.Old, e.New)
+		if err != nil {
+			return ToolResult{ToolUseID: toolUseID, Content: fmt.Sprintf("edit %d: %v in %s", i+1, err, in.Path), IsError: true}
 		}
-		if count > 1 {
-			return ToolResult{ToolUseID: toolUseID, Content: fmt.Sprintf("edit %d: old_string matches %d locations in %s — include more context", i+1, count, in.Path), IsError: true}
+		edits = append(edits, edit)
+	}
+	slices.SortFunc(edits, func(a, b sourceEdit) int { return a.start - b.start })
+	var updated strings.Builder
+	offset := 0
+	for _, edit := range edits {
+		if edit.start < offset {
+			return ToolResult{ToolUseID: toolUseID, Content: fmt.Sprintf("edits overlap in %s; combine them into one replacement", in.Path), IsError: true}
 		}
+		updated.WriteString(content[offset:edit.start])
+		updated.WriteString(edit.replacement)
+		offset = edit.end
 	}
-	// Apply sequentially.
-	for _, e := range in.Edits {
-		content = strings.Replace(content, e.Old, e.New, 1)
-	}
-	if err := a.fileSystem().WriteFile(full, []byte(content), 0o644); err != nil {
+	updated.WriteString(content[offset:])
+	if err := a.saveSourceEdit(full, data, updated.String()); err != nil {
 		return ToolResult{ToolUseID: toolUseID, Content: fmt.Sprintf("error writing %s: %v", in.Path, err), IsError: true}
 	}
 	// Combined compact diff for the footer (not sent to the AI), capped so a

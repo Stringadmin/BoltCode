@@ -85,13 +85,14 @@ You may inspect, edit, run commands, and implement the requested work. Follow th
 }
 
 var inspectToolNames = map[string]bool{
-	"read_file":   true,
-	"search_code": true,
-	"list_files":  true,
-	"web_fetch":   true,
-	"git_status":  true,
-	"git_diff":    true,
-	"glob":        true,
+	"read_file":        true,
+	"read_go_function": true,
+	"search_code":      true,
+	"list_files":       true,
+	"web_fetch":        true,
+	"git_status":       true,
+	"git_diff":         true,
+	"glob":             true,
 }
 
 func ModeAllowsTool(mode Mode, name string) bool {

@@ -34,8 +34,12 @@ func TestRepairComparisonReplaysTheSameCheckOnEachSnapshot(t *testing.T) {
 	var modelCalls atomic.Int32
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		if modelCalls.Add(1) == 1 {
+		switch modelCalls.Add(1) {
+		case 1:
 			toolResponse(w, "fix_behavior", "write_file", `{"path":"behavior.txt","content":"fixed\n"}`)
+			return
+		case 3:
+			toolResponse(w, "write_note", "write_file", `{"path":"note.txt","content":"separate build\n"}`)
 			return
 		}
 		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Fixed\"}}]}\n\ndata: [DONE]\n\n")
@@ -43,9 +47,13 @@ func TestRepairComparisonReplaysTheSameCheckOnEachSnapshot(t *testing.T) {
 	defer provider.Close()
 
 	events := make(chan Event, 4)
+	started := make(chan Event, 2)
 	record := func(event Event) {
 		if event.Kind == "checks_finished" {
 			events <- event
+		}
+		if event.Kind == "checks_started" {
+			started <- event
 		}
 	}
 	await := func(substring string) {
@@ -89,8 +97,25 @@ func TestRepairComparisonReplaysTheSameCheckOnEachSnapshot(t *testing.T) {
 		t.Fatalf("missing turn for comparison: %+v, %v", view, err)
 	}
 	turn := view.Selected
+	if card, ok := service.State().Chats[0].RepairTurns[turn]; !ok || card.Summary != "" {
+		t.Fatalf("new turn missing in transcript state: %+v", service.State().Chats[0].RepairTurns)
+	}
+	if err := service.Send(chat.ID, "Write a separate note", "build"); err != nil {
+		t.Fatal(err)
+	}
+	latest, err := service.ReadRepairComparison(chat.ID, "")
+	if err != nil || len(latest.Turns) != 2 || latest.Selected == turn {
+		t.Fatalf("latest comparison should select the second turn: %+v, %v", latest, err)
+	}
+	explicit, err := service.ReadRepairComparison(chat.ID, turn)
+	if err != nil || explicit.Selected != turn {
+		t.Fatalf("the transcript entry should select its own turn: %+v, %v", explicit, err)
+	}
 	if err := service.StartRepairComparison(chat.ID, turn, "EXPECTED_FAILURE", false); err != nil {
 		t.Fatal(err)
+	}
+	if event := <-started; event.RepairTurn != turn {
+		t.Fatalf("wrong running turn in event: %+v", event)
 	}
 	await("改前复现 · 改后通过")
 	view, err = service.ReadRepairComparison(chat.ID, turn)
@@ -104,6 +129,10 @@ func TestRepairComparisonReplaysTheSameCheckOnEachSnapshot(t *testing.T) {
 		proof.Before.Preparation == nil || proof.After.Preparation == nil {
 		t.Fatalf("incorrect comparison results: %+v", proof)
 	}
+	cards := service.State().Chats[0].RepairTurns
+	if cards[turn].Status != proof.Status || cards[turn].Summary != proof.Summary || cards[latest.Selected].Summary != "" {
+		t.Fatalf("comparison summary belongs to the wrong turn: %+v", cards)
+	}
 	workdir := service.worktree(chat.ID)
 	if data, err := os.ReadFile(filepath.Join(workdir, "behavior.txt")); err != nil || strings.TrimSpace(string(data)) != "fixed" {
 		t.Fatalf("comparison changed the live worktree: %q, %v", data, err)
@@ -114,6 +143,9 @@ func TestRepairComparisonReplaysTheSameCheckOnEachSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer Close(reopened)
+	if saved := reopened.State().Chats[0].RepairTurns[turn]; saved.Summary != proof.Summary {
+		t.Fatalf("transcript lost the saved summary after restart: %+v", saved)
+	}
 	if err := reopened.SaveProjectChecks(repo, ProjectChecks{Test: "echo different"}); err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +159,7 @@ func TestRepairComparisonReplaysTheSameCheckOnEachSnapshot(t *testing.T) {
 		!replayed.Evidence.After.Test.FinishedAt.After(proof.After.Test.FinishedAt) {
 		t.Fatalf("replay did not execute the saved evidence: %+v, %v", replayed, err)
 	}
-	if modelCalls.Load() != 2 {
+	if modelCalls.Load() != 4 {
 		t.Fatal("comparison made unexpected model calls")
 	}
 }

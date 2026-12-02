@@ -62,16 +62,17 @@ type TurnResult struct {
 }
 
 type Chat struct {
-	FolderWorkspace bool      `json:"folderWorkspace,omitempty"`
-	ID              string    `json:"id"`
-	Title           string    `json:"title"`
-	Base            string    `json:"base"`
-	Branch          string    `json:"branch"`
-	Merged          bool      `json:"merged"`
-	Archived        bool      `json:"archived,omitempty"`
-	RunState        string    `json:"runState,omitempty"`
-	RunMode         string    `json:"runMode,omitempty"`
-	Messages        []Message `json:"messages"`
+	FolderWorkspace bool                        `json:"folderWorkspace,omitempty"`
+	ID              string                      `json:"id"`
+	Title           string                      `json:"title"`
+	Base            string                      `json:"base"`
+	Branch          string                      `json:"branch"`
+	Merged          bool                        `json:"merged"`
+	Archived        bool                        `json:"archived,omitempty"`
+	RunState        string                      `json:"runState,omitempty"`
+	RunMode         string                      `json:"runMode,omitempty"`
+	Messages        []Message                   `json:"messages"`
+	RepairTurns     map[string]RepairTurnStatus `json:"repairTurns,omitempty"`
 }
 
 type storedChat struct {
@@ -111,6 +112,7 @@ type State struct {
 	Checking           string         `json:"checking"`
 	BackgroundChecking bool           `json:"backgroundChecking"`
 	CheckRunID         string         `json:"checkRunId"`
+	RepairTurn         string         `json:"repairTurn,omitempty"`
 	ProjectChecks      ProjectChecks  `json:"projectChecks"`
 	Approval           *Confirmation  `json:"approval,omitempty"`
 	Model              Model          `json:"model"`
@@ -142,6 +144,7 @@ type Event struct {
 	Progress        bool             `json:"progress,omitempty"`
 	Background      bool             `json:"background,omitempty"`
 	CheckRunID      string           `json:"checkRunId,omitempty"`
+	RepairTurn      string           `json:"repairTurn,omitempty"`
 	DurationMS      *int64           `json:"durationMs,omitempty"`
 	Prompt          *Confirmation    `json:"prompt,omitempty"`
 	ProjectRules    []string         `json:"projectRules,omitempty"`
@@ -243,6 +246,7 @@ func (s *Service) State() State {
 	for _, entry := range s.data.Chats {
 		if sameProject(entry.Repository, state.Repository) {
 			chat := entry.Chat
+			chat.RepairTurns = entry.repairTurnStatuses()
 			chat.Messages = slices.Clone(chat.Messages)
 			for i := range chat.Messages {
 				message := &chat.Messages[i]
@@ -264,6 +268,7 @@ func (s *Service) State() State {
 		state.Checking = s.checking.chatID
 		state.BackgroundChecking = s.checking.background
 		state.CheckRunID = s.checking.id
+		state.RepairTurn = s.checking.repairTurn
 	}
 	return state
 }

@@ -916,6 +916,9 @@ button.undo-trigger:hover { color: var(--active); background: var(--tint); }
 .turn-result-heading, .turn-result-checks { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
 .turn-result-heading > span, .turn-result-checks { color: var(--muted); }
 .turn-result .action { min-height: 28px; padding: 2px 7px; font-size: 12px; }
+.turn-repair-status { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.turn-repair-status.success { color: var(--green); }
+.turn-repair-status.failure { color: var(--rose); }
 .browser-check .turn-result-heading button { margin-inline-start: auto; }
 .browser-check .turn-result-heading .success { color: var(--green); }
 .browser-check .turn-result-heading .failure { color: var(--rose); }

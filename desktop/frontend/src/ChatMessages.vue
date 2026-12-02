@@ -1,20 +1,23 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ListChecks, ChevronDown, CircleCheck, FileCode2, FileText, Files, History, Paperclip, RotateCcw } from '@lucide/vue'
+import { ListChecks, ChevronDown, CircleCheck, FileCode2, FileText, Files, FlaskConical, History, LoaderCircle, Paperclip, RotateCcw } from '@lucide/vue'
 import CopyButton from './CopyButton.vue'
 import BrowserCheckCard from './BrowserCheckCard.vue'
 import MarkdownMessage from './MarkdownMessage.vue'
 import TurnActivity from './TurnActivity.vue'
 import WorkspaceMemoryList from './WorkspaceMemoryList.vue'
-import type { BrowserCheck, Message } from './native'
+import type { BrowserCheck, Message, RepairTurnStatus } from './native'
 
-const props = defineProps<{ chatId: string; messages: Message[]; running: boolean; streaming: string; canUndo: boolean; canReplay: boolean }>()
-const emit = defineEmits<{ undo: [turnId: string]; review: [event: MouseEvent]; error: [cause: unknown] }>()
+const props = defineProps<{
+  chatId: string; messages: Message[]; running: boolean; streaming: string; canUndo: boolean; canReplay: boolean
+  repairTurns?: Record<string, RepairTurnStatus>; repairRunning?: string; readOnly: boolean
+}>()
+const emit = defineEmits<{ undo: [turnId: string]; review: [event: MouseEvent]; repair: [turnId: string]; error: [cause: unknown] }>()
 
 function resultTitle(result: NonNullable<Message['turnResult']>) {
   if (result.status === 'failed') return '构建失败'
   if (result.status !== 'done') return '构建已停止'
-  if (result.webFailed || result.webErrors || (result.webRequestErrors && !result.webPassed)) return '构建结束 · 验收待处理'
+  if (result.failed || result.webFailed || result.webErrors || (result.webRequestErrors && !result.webPassed)) return '构建结束 · 验收待处理'
   return '构建完成'
 }
 
@@ -46,9 +49,11 @@ const turns = computed(() => {
       }
     }
     const showUndo = user?.undoable && user.turnId && props.canUndo
+    const repair = user?.turnId ? props.repairTurns?.[user.turnId] : undefined
+    const verifying = !!user?.turnId && user.turnId === props.repairRunning
     const showUserDetails = user && (!user.continuation || user.projectRules?.length || user.workspaceMemory || user.undone || showUndo)
-    return { key, user, steps, reply: replies.join('\n\n'), errors, browserChecks, showUndo, showUserDetails, latest: index === history.length - 1 }
-  }).filter(turn => !turn.user?.continuation || turn.showUserDetails || turn.user?.plan?.length || turn.user?.recovered || turn.steps.length || turn.reply || turn.errors.length || turn.browserChecks.length)
+    return { key, user, result: user?.turnResult, repair, verifying, steps, reply: replies.join('\n\n'), errors, browserChecks, showUndo, showUserDetails, latest: index === history.length - 1 }
+  }).filter(turn => !turn.user?.continuation || turn.showUserDetails || turn.result || turn.repair || turn.user?.plan?.length || turn.user?.recovered || turn.steps.length || turn.reply || turn.errors.length || turn.browserChecks.length)
 })
 
 </script>
@@ -99,23 +104,34 @@ const turns = computed(() => {
       <p v-for="(error, errorIndex) in turn.errors" :key="errorIndex" class="failure message-error" role="status">{{ error.text }}</p>
       <BrowserCheckCard v-for="check in turn.browserChecks" :key="check.id" :check="check" :chat-id="chatId"
         :disabled="!canReplay" @error="emit('error', $event)" />
-      <section v-if="turn.user?.turnResult" class="turn-result" aria-label="本轮结果">
-        <div class="turn-result-heading"><Files /><strong>{{ resultTitle(turn.user.turnResult) }}</strong>
-          <span>{{ turn.user.turnResult.folder ? '文件工具记录' : '改动' }} {{ turn.user.turnResult.files }} 个文件</span></div>
-        <div class="turn-result-checks">
-          <span v-if="turn.user.turnResult.webPassed" class="success">网页验收通过 {{ turn.user.turnResult.webPassed }}</span>
-          <span v-if="turn.user.turnResult.webFailed" class="failure">网页断言未通过 {{ turn.user.turnResult.webFailed }}</span>
-          <span v-if="turn.user.turnResult.webErrors" class="failure">网页验收未完成 {{ turn.user.turnResult.webErrors }}</span>
-          <span v-if="turn.user.turnResult.webRequestErrors">验收请求未执行 {{ turn.user.turnResult.webRequestErrors }} 次</span>
-          <span v-if="turn.user.turnResult.passed" class="success">检查通过 {{ turn.user.turnResult.passed }}</span>
-          <span v-if="turn.user.turnResult.failed" class="failure">检查失败 {{ turn.user.turnResult.failed }}</span>
-          <span v-if="turn.user.turnResult.pending || (!turn.user.turnResult.passed && !turn.user.turnResult.failed && !turn.user.turnResult.webPassed && !turn.user.turnResult.webFailed && !turn.user.turnResult.webErrors && !turn.user.turnResult.webRequestErrors)">检查未运行<span v-if="turn.user.turnResult.pending"> {{ turn.user.turnResult.pending }}</span></span>
-          <span v-if="turn.user.turnResult.skipped">未记录 {{ turn.user.turnResult.skipped }} 个文件</span>
+      <section v-if="turn.result || turn.repair" class="turn-result" aria-label="本轮结果">
+        <div v-if="turn.result" class="turn-result-heading"><Files /><strong>{{ resultTitle(turn.result) }}</strong>
+          <span>{{ turn.result.folder ? '文件工具记录' : '改动' }} {{ turn.result.files }} 个文件</span></div>
+        <div v-if="turn.result" class="turn-result-checks">
+          <span v-if="turn.result.webPassed" class="success">网页验收通过 {{ turn.result.webPassed }}</span>
+          <span v-if="turn.result.webFailed" class="failure">网页断言未通过 {{ turn.result.webFailed }}</span>
+          <span v-if="turn.result.webErrors" class="failure">网页验收未完成 {{ turn.result.webErrors }}</span>
+          <span v-if="turn.result.webRequestErrors">验收请求未执行 {{ turn.result.webRequestErrors }} 次</span>
+          <span v-if="turn.result.passed" class="success">工作区检查通过 {{ turn.result.passed }}</span>
+          <span v-if="turn.result.failed" class="failure">工作区检查失败 {{ turn.result.failed }}</span>
+          <span v-if="turn.result.pending">工作区检查待运行 {{ turn.result.pending }}</span>
+          <span v-if="!turn.repair?.summary && !turn.verifying && !turn.result.pending && !turn.result.passed && !turn.result.failed &&
+            !turn.result.webPassed && !turn.result.webFailed && !turn.result.webErrors && !turn.result.webRequestErrors">尚无验证记录</span>
+          <span v-if="turn.result.skipped">未记录 {{ turn.result.skipped }} 个文件</span>
         </div>
-        <div v-if="turn.user.turnResult.files > 0" class="actions">
-          <button v-if="!turn.user.turnResult.folder" class="action outline" type="button" :disabled="running" @click="emit('review', $event)">查看工作区改动</button>
-          <button v-if="turn.showUndo && turn.user.turnId && !turn.user.undone" class="action outline" type="button" @click="emit('undo', turn.user.turnId)">
-            {{ turn.user.turnResult.folder ? '预览与撤回' : '撤回本轮' }}</button>
+        <div v-if="(turn.result?.files ?? 0) > 0 || turn.repair" class="actions">
+          <button v-if="turn.result && turn.result.files > 0 && !turn.result.folder" class="action outline" type="button" :disabled="running" @click="emit('review', $event)">查看工作区改动</button>
+          <button v-if="turn.result && turn.showUndo && turn.user?.turnId && !turn.user.undone" class="action outline" type="button" @click="emit('undo', turn.user.turnId)">
+            {{ turn.result.folder ? '预览与撤回' : '撤回本轮' }}</button>
+          <button v-if="turn.repair && turn.user?.turnId && (!readOnly || turn.repair.summary)" class="action outline" type="button"
+            aria-haspopup="dialog" @click="emit('repair', turn.user.turnId)">
+            <LoaderCircle v-if="turn.verifying" class="spinning" /><FlaskConical v-else />
+            {{ turn.verifying ? '对照运行中' : turn.repair.summary ? '查看修复对照' : '验证本轮修复' }}
+          </button>
+          <span v-if="turn.repair?.summary && !turn.verifying" class="turn-repair-status"
+            :class="{ success: turn.repair.status === 'confirmed', failure: ['after_failed', 'incomplete'].includes(turn.repair.status || '') }">
+            {{ turn.repair.summary }}
+          </span>
         </div>
       </section>
     </div>

@@ -51,6 +51,7 @@ export interface Chat {
   runState?: 'running' | 'interrupted' | 'failed' | 'done'
   runMode?: string
   messages: Message[] | null
+  repairTurns?: Record<string, RepairTurnStatus>
 }
 
 export interface Approval {
@@ -112,6 +113,7 @@ export interface State {
   checking: string
   backgroundChecking: boolean
   checkRunId: string
+  repairTurn?: string
   projectChecks: ProjectChecks
   approval?: Approval
   model: Model
@@ -198,6 +200,11 @@ export interface RepairSide {
   error?: string
 }
 
+export interface RepairTurnStatus {
+  status?: string
+  summary?: string
+}
+
 export interface RepairComparison {
   turnId: string
   command: string
@@ -237,6 +244,7 @@ export interface FolderChangeDetail {
 export interface TurnEvent {
   plan?: PlanStep[]
   checkRunId?: string
+  repairTurn?: string
   background?: boolean
   queueId?: string
   chatId: string

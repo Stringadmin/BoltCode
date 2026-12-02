@@ -14,6 +14,7 @@ import FileMentions from './FileMentions.vue'
 import ModelPicker from './ModelPicker.vue'
 import PreviewControl from './PreviewControl.vue'
 import PaneDivider from './PaneDivider.vue'
+import RepairComparisonDialog from './RepairComparisonDialog.vue'
 import ReviewPanel from './ReviewPanel.vue'
 import SettingsDialog from './SettingsDialog.vue'
 import UndoDialog from './UndoDialog.vue'
@@ -80,6 +81,7 @@ const editor = ref<HTMLTextAreaElement>()
 const fileMentions = ref<InstanceType<typeof FileMentions>>()
 const modelPicker = ref<InstanceType<typeof ModelPicker>>()
 const undoDialog = ref<InstanceType<typeof UndoDialog>>()
+const repairDialog = ref<InstanceType<typeof RepairComparisonDialog>>()
 const settings = ref<InstanceType<typeof SettingsDialog>>()
 const desktopTools = ref<InstanceType<typeof DesktopToolsDialog>>()
 const appearance = ref(loadAppearance())
@@ -807,12 +809,14 @@ function onTurn(event: TurnEvent) {
       appState.value.checking = event.chatId
       appState.value.backgroundChecking = !!event.background
       appState.value.checkRunId = event.checkRunId || ''
+      appState.value.repairTurn = event.repairTurn
       break
     case 'checks_finished':
       if (appState.value.checking === event.chatId && appState.value.checkRunId === (event.checkRunId || '')) {
         appState.value.checking = ''
         appState.value.backgroundChecking = false
         appState.value.checkRunId = ''
+        appState.value.repairTurn = undefined
       }
       if (event.background && event.text) showToast(event.text, event.failed ? 'error' : 'info')
       if (!running.value) void refresh().catch(report)
@@ -1417,6 +1421,8 @@ onUnmounted(() => {
               </div>
               <ChatMessages v-else :key="chat?.id || ''" :chat-id="chat?.id || ''" :messages="chat?.messages || []" :running="currentRunning"
                 :streaming="currentRunning ? streaming : ''" :can-replay="!controlsBusy && !chat?.archived"
+                :repair-turns="chat?.repairTurns" :repair-running="appState.checking === chat?.id ? appState.repairTurn : ''" :read-only="!!chat?.archived"
+                @repair="repairDialog?.show($event)"
                 :can-undo="!running && !appState.checking && !chat?.merged && !chat?.archived" @undo="previewUndo" @review="openReview" @error="report" />
               <p v-if="currentRunning && phase && !streaming && !approval" class="thinking" role="status">
                 <span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>{{ phase }}</span>
@@ -1556,7 +1562,7 @@ onUnmounted(() => {
           <ReviewPanel v-if="chat?.branch" v-show="reviewOpen" :key="chat.id" :open="reviewOpen" :revision="reviewRevision"
             :chat-id="chat.id" :merged="chat.merged" :archived="!!chat.archived" :expanded="reviewExpanded"
             :project-checks="appState.projectChecks" :check-run-id="appState.checkRunId" :agent-busy="!!running" @configure="openProjectSettings"
-            @close="closeReview(true)" @expand="reviewExpanded = !reviewExpanded" @merged="refresh().catch(report)" />
+            @close="closeReview(true)" @expand="reviewExpanded = !reviewExpanded" @merged="refresh().catch(report)" @repair="repairDialog?.show()" />
         </Transition>
         <PaneDivider v-if="reviewSplit" v-model="reviewWidth" panel-id="changes-drawer" label="调整改动审查宽度"
           :min-width="320" :remaining-width="320" @resizing="reviewResizing = $event" @save="savePaneWidth('review-width', reviewWidth)" />
@@ -1571,6 +1577,8 @@ onUnmounted(() => {
     <SettingsDialog ref="settings" :state="appState" :rules="projectRules" :appearance="appearance"
       @saved="modelSaved" @access="toggleAccess" @archive="archiveProject" @appearance="saveAppearance" />
     <UndoDialog ref="undoDialog" @restored="undoRestored" />
+    <RepairComparisonDialog v-if="chat?.branch" :key="chat.id" ref="repairDialog" :chat-id="chat.id"
+      :check-run-id="appState.checkRunId" :busy="controlsBusy" :archived="!!chat.archived" @configure="openProjectSettings" />
     <DesktopToolsDialog ref="desktopTools" />
     <Transition name="menu">
       <div v-if="threadMenu" ref="threadMenuElement" class="thread-menu" role="menu" :aria-label="threadMenu.chat.title"

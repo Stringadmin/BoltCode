@@ -33,6 +33,29 @@ type RepairTurn struct {
 	Title string `json:"title"`
 }
 
+type RepairTurnStatus struct {
+	Status  string `json:"status,omitempty"`
+	Summary string `json:"summary,omitempty"`
+}
+
+func (thread *storedChat) repairTurnStatuses() map[string]RepairTurnStatus {
+	if thread.FolderWorkspace || thread.Start == "" {
+		return nil
+	}
+	turns := make(map[string]RepairTurnStatus)
+	for _, checkpoint := range thread.Checkpoints {
+		if checkpoint.Before != "" && checkpoint.After != "" {
+			turns[checkpoint.ID] = RepairTurnStatus{}
+		}
+	}
+	for _, saved := range thread.RepairComparisons {
+		if _, ok := turns[saved.TurnID]; ok {
+			turns[saved.TurnID] = RepairTurnStatus{Status: saved.Status, Summary: saved.Summary}
+		}
+	}
+	return turns
+}
+
 type RepairView struct {
 	Turns    []RepairTurn      `json:"turns"`
 	Selected string            `json:"selected"`
@@ -58,7 +81,7 @@ func (s *Service) ReadRepairComparison(id, turnID string) (RepairView, error) {
 		}
 	}
 	for _, checkpoint := range slices.Backward(thread.Checkpoints) {
-		if checkpoint.After == "" {
+		if checkpoint.Before == "" || checkpoint.After == "" {
 			continue
 		}
 		title := "构建回合"
@@ -77,6 +100,9 @@ func (s *Service) ReadRepairComparison(id, turnID string) (RepairView, error) {
 	}
 	if view.Selected == "" && len(view.Turns) > 0 {
 		view.Selected = view.Turns[0].ID
+	}
+	if turnID != "" && !slices.ContainsFunc(view.Turns, func(turn RepairTurn) bool { return turn.ID == turnID }) {
+		return RepairView{}, errors.New("此轮缺少改前或改后快照")
 	}
 	for _, saved := range thread.RepairComparisons {
 		if saved.TurnID == view.Selected {
@@ -141,7 +167,7 @@ func (s *Service) StartRepairComparison(id, turnID, expectedFailure string, repl
 	run := &verificationRun{id: idgen.New("v"), chatID: id, background: true, repairTurn: turnID, cancel: cancel, done: make(chan struct{})}
 	s.checking = run
 	s.mu.Unlock()
-	s.publish(Event{ChatID: id, Kind: "checks_started", Background: true, CheckRunID: run.id})
+	s.publish(Event{ChatID: id, Kind: "checks_started", Background: true, CheckRunID: run.id, RepairTurn: turnID})
 	go s.runRepairComparison(ctx, run, repo, head, key, comparison)
 	return nil
 }

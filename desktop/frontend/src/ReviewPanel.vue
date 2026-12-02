@@ -3,14 +3,13 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { CircleCheck, FileCode2, Files, GitBranch, GitCompareArrows, GitMerge, LoaderCircle, Maximize2, Minimize2, RefreshCw, X } from '@lucide/vue'
 import CopyButton from './CopyButton.vue'
 import VerificationBar from './VerificationBar.vue'
-import RepairComparisonDialog from './RepairComparisonDialog.vue'
 import { native, type ProjectChecks, type Review, type ReviewFile, type ReviewOpening, type Verification } from './native'
 
 const props = defineProps<{
   chatId: string; open: boolean; merged: boolean; archived: boolean; expanded: boolean;
   projectChecks: ProjectChecks; checkRunId: string; agentBusy: boolean; revision: string
 }>()
-const emit = defineEmits<{ close: []; merged: []; expand: []; configure: [] }>()
+const emit = defineEmits<{ close: []; merged: []; expand: []; configure: []; repair: [] }>()
 const review = ref<Review>()
 const seed = ref<ReviewOpening>()
 const selected = ref('')
@@ -25,7 +24,6 @@ const verification = ref<Verification>({ checks: [], running: false, changed: fa
 const checkError = ref('')
 const patch = ref<HTMLElement>()
 const panel = ref<HTMLElement>()
-const repair = ref<InstanceType<typeof RepairComparisonDialog>>()
 let version = 0
 let fileVersion = 0
 let checkVersion = 0
@@ -264,16 +262,14 @@ onUnmounted(() => {
     <header class="review-heading">
       <h2><Files /> 改动审查 <small v-if="review && !validated" class="review-refreshing" role="status">{{ loading ? '上次快照 · 正在核对…' : '上次快照' }}</small></h2>
       <div class="review-heading-actions">
-        <button class="quiet-icon" type="button" title="修复对照" aria-label="修复对照" :disabled="loading || !review?.token"
-          @click="repair?.show()"><GitCompareArrows /></button>
+        <button class="quiet-icon" type="button" title="修复对照" aria-label="修复对照" aria-haspopup="dialog"
+          @click="emit('repair')"><GitCompareArrows /></button>
         <button class="quiet-icon" type="button" title="重新扫描" aria-label="重新扫描" :disabled="loading || merging || verification.running" @click="scan"><RefreshCw :class="{ spinning: loading }" /></button>
         <button class="quiet-icon" type="button" :title="expanded ? '恢复分栏' : '放大审查'" :aria-label="expanded ? '恢复分栏' : '放大审查'"
           :aria-pressed="expanded" @click="emit('expand')"><Minimize2 v-if="expanded" /><Maximize2 v-else /></button>
         <button class="quiet-icon" type="button" aria-label="关闭改动审查" title="关闭" :disabled="merging" @click="emit('close')"><X /></button>
       </div>
     </header>
-    <RepairComparisonDialog ref="repair" :chat-id="chatId" :check-run-id="checkRunId" :busy="agentBusy || !!checkRunId || archived"
-      @configure="emit('configure')" />
     <p v-if="error" class="review-error failure" role="alert">{{ error }}</p>
     <p v-if="loading && !review" class="muted review-empty busy-label" role="status"><LoaderCircle class="spinning" />正在读取改动…</p>
     <template v-else-if="review">

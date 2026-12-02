@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from './i18n'
 import { computed, ref, watch } from 'vue'
 import { Cable, Check, ChevronDown, Cpu, PencilLine, Plus, Radio } from '@lucide/vue'
 import { native, type Model, type ModelChannel, type Provider, type ReasoningEffort } from './native'
@@ -119,7 +120,7 @@ async function testModel() {
   clearFeedback()
   try {
     const latency = await native<number>('TestChannelModel', selectedID.value, modelID.value)
-    status.value = '连接成功 · ' + latency + ' ms'
+    status.value = t('连接成功 · {0} ms', latency)
   } catch (cause) {
     error.value = String(cause instanceof Error ? cause.message : cause)
   } finally { busy.value = '' }
@@ -141,47 +142,47 @@ async function activate(id: string) {
 <template>
   <section class="settings-page channel-settings">
     <div class="settings-page-heading">
-      <h2>模型与渠道</h2>
-      <button class="action outline" type="button" :disabled="!!busy || (creatingChannel && channelEditor)" @click="editChannel(true)"><Plus /> 新增渠道</button>
+      <h2>{{ t('模型与渠道') }}</h2>
+      <button class="action outline" type="button" :disabled="!!busy || (creatingChannel && channelEditor)" @click="editChannel(true)"><Plus /> {{ t('新增渠道') }}</button>
     </div>
     <div v-if="channels.length" class="settings-section channel-switch">
-      <label>渠道
+      <label>{{ t('渠道') }}
         <span class="select-control settings-select">
-          <select class="menu-select" aria-label="渠道" :value="selectedID" :disabled="!!busy" @change="selectChannel(($event.target as HTMLSelectElement).value)">
+          <select class="menu-select" :aria-label="t('渠道')" :value="selectedID" :disabled="!!busy" @change="selectChannel(($event.target as HTMLSelectElement).value)">
             <option v-for="item in channels" :key="item.id" :value="item.id">{{ item.label }}</option>
           </select>
           <ChevronDown class="select-chevron" aria-hidden="true" />
         </span>
       </label>
-      <button v-if="channel" class="action outline" type="button" :disabled="!!busy" @click="editChannel(false)"><PencilLine /> 编辑渠道</button>
+      <button v-if="channel" class="action outline" type="button" :disabled="!!busy" @click="editChannel(false)"><PencilLine /> {{ t('编辑渠道') }}</button>
     </div>
     <form v-if="channelEditor" class="settings-section settings-editor" @submit.prevent="saveChannel">
-      <h3>{{ creatingChannel ? '新增渠道' : '编辑渠道' }}</h3>
+      <h3>{{ creatingChannel ? t('新增渠道') : t('编辑渠道') }}</h3>
       <fieldset :disabled="!!busy" class="settings-fields">
-        <label>渠道名称<input v-model.trim="channelLabel" required maxlength="64" placeholder="例如 RightCode" autocomplete="off"></label>
-        <label>供应商与协议
+        <label>{{ t('渠道名称') }}<input v-model.trim="channelLabel" required maxlength="64" :placeholder="t('例如 RightCode')" autocomplete="off"></label>
+        <label>{{ t('供应商与协议') }}
           <span class="select-control settings-select"><select v-model="provider" class="menu-select" @change="changeProvider">
             <option v-for="item in catalog" :key="item.id" :value="item.id">{{ item.label }}</option>
           </select><ChevronDown class="select-chevron" aria-hidden="true" /></span>
         </label>
-        <label class="settings-field-wide">API 地址
+        <label class="settings-field-wide">{{ t('API 地址') }}
           <input v-model.trim="url" type="url" :required="!providerInfo?.baseURL" :placeholder="providerInfo?.baseURL || 'https://'" spellcheck="false" autocomplete="off">
         </label>
         <label class="settings-field-wide">API Key
           <input v-model.trim="key" type="password" autocomplete="off" :required="!storedKey && !localEndpoint"
-            :placeholder="storedKey ? '留空沿用已保存密钥' : localEndpoint ? '本机服务可留空' : ''">
+            :placeholder="storedKey ? t('留空沿用已保存密钥') : localEndpoint ? t('本机服务可留空') : ''">
         </label>
       </fieldset>
       <div class="actions">
-        <button v-if="channels.length" class="action outline" type="button" :disabled="!!busy" @click="selectChannel(selectedID)">取消</button>
-        <button class="action primary" type="submit" :disabled="!!busy">{{ busy === 'channel' ? '正在保存…' : '保存渠道' }}</button>
+        <button v-if="channels.length" class="action outline" type="button" :disabled="!!busy" @click="selectChannel(selectedID)">{{ t('取消') }}</button>
+        <button class="action primary" type="submit" :disabled="!!busy">{{ busy === 'channel' ? t('正在保存…') : t('保存渠道') }}</button>
       </div>
     </form>
     <template v-else-if="channel">
       <p class="settings-path"><Cable /> <span>{{ channel.baseURL }}</span></p>
       <section class="settings-section">
-        <div class="settings-subheading"><h3>渠道模型</h3>
-          <button class="action outline" type="button" :disabled="!!busy" @click="editModel()"><Plus /> 添加模型</button>
+        <div class="settings-subheading"><h3>{{ t('渠道模型') }}</h3>
+          <button class="action outline" type="button" :disabled="!!busy" @click="editModel()"><Plus /> {{ t('添加模型') }}</button>
         </div>
         <ul v-if="models.length" class="settings-list">
           <li v-for="model in models" :key="model.id">
@@ -190,37 +191,37 @@ async function activate(id: string) {
               <strong>{{ model.label }}</strong>
               <small>{{ model.name }}<template v-if="model.contextWindow"> · {{ model.contextWindow.toLocaleString() }} tokens</template></small>
             </div>
-            <span v-if="model.id === active.id" class="settings-current"><Check /> 当前</span>
-            <button v-else class="action outline" type="button" :disabled="!!busy || !model.ready" @click="activate(model.id)">使用</button>
-            <button class="quiet-icon" type="button" :aria-label="'编辑模型 ' + model.label" title="编辑模型" :disabled="!!busy" @click="editModel(model)"><PencilLine /></button>
+            <span v-if="model.id === active.id" class="settings-current"><Check /> {{ t('当前') }}</span>
+            <button v-else class="action outline" type="button" :disabled="!!busy || !model.ready" @click="activate(model.id)">{{ t('使用') }}</button>
+            <button class="quiet-icon" type="button" :aria-label="t('编辑模型 ') + model.label" :title="t('编辑模型')" :disabled="!!busy" @click="editModel(model)"><PencilLine /></button>
           </li>
         </ul>
-        <p v-else-if="!modelEditor" class="muted">此渠道还没有模型。</p>
+        <p v-else-if="!modelEditor" class="muted">{{ t('此渠道还没有模型。') }}</p>
       </section>
       <form v-if="modelEditor" class="settings-section settings-editor" @submit.prevent="saveModel">
-        <h3>{{ editingID ? '编辑模型' : '添加模型' }}</h3>
+        <h3>{{ editingID ? t('编辑模型') : t('添加模型') }}</h3>
         <fieldset :disabled="!!busy" class="settings-fields">
-          <label>显示名称<input v-model.trim="label" maxlength="64" :placeholder="modelID || '可选'" autocomplete="off"></label>
-          <label>思维强度
+          <label>{{ t('显示名称') }}<input v-model.trim="label" maxlength="64" :placeholder="modelID || t('可选')" autocomplete="off"></label>
+          <label>{{ t('思维强度') }}
             <span class="select-control settings-select"><select v-model="effort" class="menu-select">
-              <option v-for="(name, id) in effortNames" :key="id" :value="id">{{ name }}</option>
+              <option v-for="(name, id) in effortNames" :key="id" :value="id">{{ t(name) }}</option>
             </select><ChevronDown class="select-chevron" aria-hidden="true" /></span>
           </label>
-          <label class="settings-field-wide">模型 ID<input v-model.trim="modelID" required spellcheck="false" autocomplete="off"></label>
-          <label>上下文大小（tokens）
-            <input v-model.trim="contextWindow" maxlength="32" placeholder="留空自动 · 例如 128k" spellcheck="false" autocomplete="off">
+          <label class="settings-field-wide">{{ t('模型 ID') }}<input v-model.trim="modelID" required spellcheck="false" autocomplete="off"></label>
+          <label>{{ t('上下文大小（tokens）') }}
+            <input v-model.trim="contextWindow" maxlength="32" :placeholder="t('留空自动 · 例如 128k')" spellcheck="false" autocomplete="off">
           </label>
         </fieldset>
         <div class="settings-actions">
-          <button class="action outline" type="button" :disabled="!!busy || !modelID" @click="testModel"><Radio /> {{ busy === 'test' ? '测试中…' : '测试连接' }}</button>
+          <button class="action outline" type="button" :disabled="!!busy || !modelID" @click="testModel"><Radio /> {{ busy === 'test' ? t('测试中…') : t('测试连接') }}</button>
           <div class="actions">
-            <button class="action outline" type="button" :disabled="!!busy" @click="modelEditor = false; clearFeedback()">取消</button>
-            <button class="action primary" type="submit" :disabled="!!busy">{{ busy === 'model' ? '正在保存…' : '保存模型' }}</button>
+            <button class="action outline" type="button" :disabled="!!busy" @click="modelEditor = false; clearFeedback()">{{ t('取消') }}</button>
+            <button class="action primary" type="submit" :disabled="!!busy">{{ busy === 'model' ? t('正在保存…') : t('保存模型') }}</button>
           </div>
         </div>
       </form>
     </template>
-    <p v-if="error" class="failure" role="alert">{{ error }}</p>
+    <p v-if="error" class="failure" role="alert">{{ t(error) }}</p>
     <p v-if="status" class="success" role="status">{{ status }}</p>
   </section>
 </template>

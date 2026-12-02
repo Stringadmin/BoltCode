@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from './i18n'
 import { computed, ref } from 'vue'
 import { ClipboardCheck, RotateCcw } from '@lucide/vue'
 import BrowserScreenshot from './BrowserScreenshot.vue'
@@ -32,35 +33,35 @@ async function rerun() {
 </script>
 
 <template>
-  <section class="turn-result browser-check" aria-label="网页验收">
+  <section class="turn-result browser-check" :aria-label="t('网页验收')">
     <div class="turn-result-heading">
-      <ClipboardCheck /><strong>网页验收</strong>
+      <ClipboardCheck /><strong>{{ t('网页验收') }}</strong>
       <span v-for="{ label, result } in results" :key="label" :class="tone[result.status]" :data-status="result.status">
-        {{ label }}{{ statusLabels[result.status] }}
+        {{ t('{0}{1}', t(label), t(statusLabels[result.status])) }}
       </span>
       <button class="action outline" type="button" :disabled="disabled || running" @click="rerun">
-        <RotateCcw /> {{ running ? '复跑中…' : '复跑' }}
+        <RotateCcw /> {{ running ? t('复跑中…') : t('复跑') }}
       </button>
     </div>
     <span class="browser-check-url">{{ check.url }}</span>
     <details class="browser-check-details" @toggle.self="expanded = ($event.currentTarget as HTMLDetailsElement).open">
-      <summary>步骤与证据</summary>
+      <summary>{{ t('步骤与证据') }}</summary>
       <section v-for="{ label, result } in results" :key="label">
-        <strong>{{ label }}</strong>
-        <p v-if="result.error" class="failure">{{ result.error }}</p>
-        <BrowserScreenshot v-if="expanded && result.screenshot" :key="result.screenshot" :chat-id="chatId" :check-id="check.id" :image-id="result.screenshot" :label="label" />
-        <p v-if="result.captureError" class="muted">{{ result.captureError }}</p>
+        <strong>{{ t(label) }}</strong>
+        <p v-if="result.error" class="failure">{{ t(result.error) }}</p>
+        <BrowserScreenshot v-if="expanded && result.screenshot" :key="result.screenshot" :chat-id="chatId" :check-id="check.id" :image-id="result.screenshot" :label="t(label)" />
+        <p v-if="result.captureError" class="muted">{{ t(result.captureError) }}</p>
         <ol>
           <li v-for="(step, index) in steps" :key="index">
             <span :class="result.steps?.[index] ? tone[result.steps[index]!.status] : 'muted'">
-              {{ result.steps?.[index] ? statusLabels[result.steps[index]!.status] : '未执行' }}
+              {{ result.steps?.[index] ? t(statusLabels[result.steps[index]!.status]) : t('未执行') }}
             </span>
-            <span>{{ actionLabels[step.action] }}</span>
+            <span>{{ t(actionLabels[step.action]) }}</span>
             <code v-if="step.selector">{{ step.selector }}</code>
-            <span v-if="step.action.startsWith('assert_')">预期 <code>{{ JSON.stringify(step.value ?? '') }}</code></span>
-            <span v-else-if="step.action === 'fill'">输入 <code>{{ JSON.stringify(step.value ?? '') }}</code></span>
+            <span v-if="step.action.startsWith('assert_')">{{ t('预期') }} <code>{{ JSON.stringify(step.value ?? '') }}</code></span>
+            <span v-else-if="step.action === 'fill'">{{ t('输入') }} <code>{{ JSON.stringify(step.value ?? '') }}</code></span>
             <span v-if="step.action.startsWith('assert_') && result.steps?.[index] && result.steps[index]!.status !== 'error'">
-              实际 <code>{{ JSON.stringify(result.steps[index]!.detail ?? '') }}</code>
+              {{ t('实际') }} <code>{{ JSON.stringify(result.steps[index]!.detail ?? '') }}</code>
             </span>
             <span v-else-if="result.steps?.[index]?.detail">{{ result.steps[index]!.detail }}</span>
           </li>

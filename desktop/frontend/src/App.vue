@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, translateNotice } from './i18n'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch, watchEffect } from 'vue'
 import {
   Archive, ArchiveRestore, ArrowDown, ArrowUp, ArrowUpRight, AtSign, BrainCircuit, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Columns2,
@@ -139,7 +140,7 @@ const modelGroups = computed(() => {
     const id = model.channelId || 'other'
     let group = groups.get(id)
     if (!group) {
-      group = { id, label: known.get(id) || '其他模型', models: [] }
+      group = { id, label: known.get(id) || t('其他模型'), models: [] }
       groups.set(id, group)
     }
     group.models.push(model)
@@ -645,7 +646,7 @@ function settleQueue(id: string, runState?: Chat['runState'], failed = false) {
 
 async function submit() {
   if ((!prompt.value.trim() && !attachments.value.length) || composerBlocked.value || picking.value || chat.value?.merged || chat.value?.archived) return
-  const text = prompt.value.trim() || '请查看这些附件。'
+  const text = prompt.value.trim() || t('请查看这些附件。')
   const oldDraft = draftKey()
   const item = {
     id: crypto.randomUUID(), text, mode: mode.value,
@@ -1310,49 +1311,49 @@ onUnmounted(() => {
 <template>
   <div class="window" :class="{ 'compact-sidebar': sidebarCompact }" @pointerdown.capture="dismissMenus"
     @keydown.esc="closeOverlay" @keydown.ctrl.n.prevent="newChat" @keydown.ctrl.o.prevent="chooseRepository()">
-    <aside class="sidebar" aria-label="对话导航">
+    <aside class="sidebar" :aria-label="t('对话导航')">
       <div class="sidebar-header">
         <div class="brand window-drag" @dblclick="windowControls?.toggleMaximise()"><img src="/icon.png" alt="" draggable="false"><strong :aria-hidden="sidebarCompact">BoltCode</strong></div>
         <button class="quiet-icon sidebar-toggle" type="button" :aria-expanded="!sidebarCompact"
-          :aria-label="sidebarCompact ? '展开侧栏' : '收起侧栏'"
-          :title="sidebarCompact ? '展开侧栏' : '收起侧栏'" @click="toggleSidebar">
+          :aria-label="sidebarCompact ? t('展开侧栏') : t('收起侧栏')"
+          :title="sidebarCompact ? t('展开侧栏') : t('收起侧栏')" @click="toggleSidebar">
           <PanelLeftOpen v-if="sidebarCompact" /><PanelLeftClose v-else />
         </button>
       </div>
       <details ref="projects" class="project-switcher">
-        <summary class="repository" :title="appState.repository || '打开项目 · Ctrl+O'" aria-label="切换项目">
+        <summary class="repository" :title="appState.repository || t('打开项目 · Ctrl+O')" :aria-label="t('切换项目')">
           <span class="repository-icon"><FolderOpen /></span>
-          <span class="repository-label"><small>工作区</small><strong>{{ appState.name || '选择项目' }}</strong></span>
+          <span class="repository-label"><small>{{ t('工作区') }}</small><strong>{{ appState.name || t('选择项目') }}</strong></span>
           <ChevronDown />
         </summary>
         <div class="project-menu">
-          <button type="button" :disabled="controlsBusy || choosing" @click="chooseRepository()"><FolderOpen /> 打开文件夹…</button>
-          <button type="button" :disabled="controlsBusy" @click="openProjectSettings"><Settings2 /> 项目设置</button>
+          <button type="button" :disabled="controlsBusy || choosing" @click="chooseRepository()"><FolderOpen /> {{ t('打开文件夹…') }}</button>
+          <button type="button" :disabled="controlsBusy" @click="openProjectSettings"><Settings2 /> {{ t('项目设置') }}</button>
           <div v-if="appState.recent.length" class="project-history">
-            <span>最近打开</span>
+            <span>{{ t('最近打开') }}</span>
             <div v-for="item in appState.recent" :key="item.path" class="project-row">
               <button type="button" :title="item.path" :aria-pressed="item.path === appState.repository"
                 :disabled="controlsBusy || choosing" @click="chooseRepository(item.path)">
                 <FolderOpen /><span><strong>{{ item.name }}</strong><small>{{ item.path }}</small></span>
                 <CircleCheck v-if="item.path === appState.repository" />
               </button>
-              <button class="project-archive" type="button" :aria-label="'归档项目 ' + item.name" title="归档项目"
+              <button class="project-archive" type="button" :aria-label="t('归档项目 ') + item.name" :title="t('归档项目')"
                 :disabled="controlsBusy || choosing" @click="archiveProject(item.path)"><Archive /></button>
-              <button class="project-remove" type="button" :aria-label="'移除项目 ' + item.name" title="移除项目"
+              <button class="project-remove" type="button" :aria-label="t('移除项目 ') + item.name" :title="t('移除项目')"
                 :disabled="controlsBusy || choosing" @click="confirmProjectRemoval(item)"><Trash2 /></button>
             </div>
           </div>
         </div>
       </details>
-      <button class="action new-thread" aria-label="新对话" title="新对话 · Ctrl+N" :disabled="initializing || choosing" @click="newChat">
-        <Plus /><span>新对话</span>
+      <button class="action new-thread" :aria-label="t('新对话')" :title="t('新对话 · Ctrl+N')" :disabled="initializing || choosing" @click="newChat">
+        <Plus /><span>{{ t('新对话') }}</span>
       </button>
-      <nav class="threads" aria-label="最近对话">
-        <p v-if="activeChats.length" class="section-caption">对话</p>
+      <nav class="threads" :aria-label="t('最近对话')">
+        <p v-if="activeChats.length" class="section-caption">{{ t('对话') }}</p>
         <ChatListItem v-for="item in activeChats" :key="item.id" :chat="item" :selected="item.id === selected"
           :running="item.id === running" :checking="item.id === appState.checking" @select="selectChat(item.id)" @menu="openThreadMenu($event, item)" />
         <details v-if="archivedChats.length" class="archived-threads" :open="archivedOpen" @toggle="archivedOpen = ($event.currentTarget as HTMLDetailsElement).open">
-          <summary aria-label="已归档对话" title="已归档对话"><Archive /><span>已归档</span><ChevronDown /></summary>
+          <summary :aria-label="t('已归档对话')" :title="t('已归档对话')"><Archive /><span>{{ t('已归档') }}</span><ChevronDown /></summary>
           <div>
             <ChatListItem v-for="item in archivedChats" :key="item.id" :chat="item" :selected="item.id === selected"
               :running="false" :checking="false" @select="selectChat(item.id)" @menu="openThreadMenu($event, item)" />
@@ -1360,9 +1361,9 @@ onUnmounted(() => {
         </details>
       </nav>
       <div class="side-footer">
-        <button class="settings-entry action" aria-label="设置" title="设置" :disabled="controlsBusy" @click="openSettings()">
+        <button class="settings-entry action" :aria-label="t('设置')" :title="t('设置')" :disabled="controlsBusy" @click="openSettings()">
           <span class="settings-entry-icon"><Settings2 /></span>
-          <strong class="settings-entry-label">设置</strong>
+          <strong class="settings-entry-label">{{ t('设置') }}</strong>
           <ChevronRight class="settings-entry-control" />
         </button>
       </div>
@@ -1371,53 +1372,53 @@ onUnmounted(() => {
     <main class="main">
       <header class="topbar">
         <div class="session-heading">
-          <div v-if="appState.name" class="session-path"><FolderOpen /><span>{{ appState.name }}</span><ChevronRight /><span>对话</span></div>
+          <div v-if="appState.name" class="session-path"><FolderOpen /><span>{{ appState.name }}</span><ChevronRight /><span>{{ t('对话') }}</span></div>
           <div class="session-title">
-            <h1>{{ chat?.title || '新对话' }}</h1>
-            <button v-if="chat" class="quiet-icon" type="button" aria-label="重命名对话" title="重命名对话" @click="openRename"><PencilLine /></button>
-            <span v-if="sessionStatus" class="session-status" :data-tone="sessionStatus.tone" role="status">{{ sessionStatus.label }}</span>
+            <h1>{{ !chat?.title || chat.title === '新对话' ? t('新对话') : chat.title }}</h1>
+            <button v-if="chat" class="quiet-icon" type="button" :aria-label="t('重命名对话')" :title="t('重命名对话')" @click="openRename"><PencilLine /></button>
+            <span v-if="sessionStatus" class="session-status" :data-tone="sessionStatus.tone" role="status">{{ t(sessionStatus.label) }}</span>
           </div>
         </div>
         <div class="window-drag window-drag-space" aria-hidden="true" @dblclick="windowControls?.toggleMaximise()"></div>
         <div v-if="chat?.branch" class="session-actions">
-          <button class="branch" type="button" :aria-label="'复制工作区路径 · ' + chat.branch" :title="'复制工作区路径 · ' + chat.branch" @click="copyWorkspace">
-            <GitBranch /><span>{{ chat.base || '工作区' }}</span>
+          <button class="branch" type="button" :aria-label="t('复制工作区路径 · ') + chat.branch" :title="t('复制工作区路径 · ') + chat.branch" @click="copyWorkspace">
+            <GitBranch /><span>{{ chat.base || t('工作区') }}</span>
           </button>
-          <button class="action outline review-toggle" :aria-expanded="reviewOpen" aria-controls="changes-drawer" aria-label="改动审查"
-            title="改动审查" :disabled="!!running" @click="reviewOpen ? closeReview(true) : openReview($event)"><Columns2 /><span>改动</span></button>
+          <button class="action outline review-toggle" :aria-expanded="reviewOpen" aria-controls="changes-drawer" :aria-label="t('改动审查')"
+            :title="t('改动审查')" :disabled="!!running" @click="reviewOpen ? closeReview(true) : openReview($event)"><Columns2 /><span>{{ t('改动') }}</span></button>
         </div>
         <div v-else-if="folderWorkspace" class="session-actions">
-          <button class="branch" type="button" title="直接编辑项目文件夹 · 点击复制路径" aria-label="复制项目文件夹路径" @click="copyWorkspace">
-            <FolderOpen /><span>本地文件夹</span>
+          <button class="branch" type="button" :title="t('直接编辑项目文件夹 · 点击复制路径')" :aria-label="t('复制项目文件夹路径')" @click="copyWorkspace">
+            <FolderOpen /><span>{{ t('本地文件夹') }}</span>
           </button>
         </div>
         <PreviewControl v-if="browserAvailable && chat" :key="chat.id" ref="previewControl" :chat-id="chat.id" @open="openProjectPreview" @error="report" />
-        <button v-if="browserAvailable" ref="browserToggle" class="action outline browser-toggle" type="button" aria-label="内置浏览器"
-          title="内置浏览器" :aria-expanded="browserOpen" aria-controls="browser-drawer" @click="toggleBrowser"><Globe /></button>
+        <button v-if="browserAvailable" ref="browserToggle" class="action outline browser-toggle" type="button" :aria-label="t('内置浏览器')"
+          :title="t('内置浏览器')" :aria-expanded="browserOpen" aria-controls="browser-drawer" @click="toggleBrowser"><Globe /></button>
         <WindowControls ref="windowControls" @error="report" />
       </header>
       <div class="body" :class="{ 'with-review': reviewOpen, 'review-expanded': reviewExpanded, 'pane-resizing': reviewResizing || browserResizing, 'with-browser': browserOpen }"
         :style="{ '--preferred-review-width': reviewWidth === undefined ? undefined : reviewWidth + 'px',
           '--preferred-browser-width': browserWidth === undefined ? undefined : browserWidth + 'px' }">
         <div class="chat" :inert="reviewOverlay || reviewExpanded || browserOverlay">
-          <div ref="scroll" class="scroll" tabindex="0" aria-label="对话内容" @scroll.passive="markScroll"
+          <div ref="scroll" class="scroll" tabindex="0" :aria-label="t('对话内容')" @scroll.passive="markScroll"
             @wheel.passive="scrollWheel" @keydown="scrollKey" @touchmove.passive="pauseFollowing">
             <div ref="conversation" class="conversation">
               <div v-if="initializing" class="empty">
-                <div class="empty-mark"><img src="/icon.png" alt=""></div><h2>正在打开 BoltCode…</h2>
+                <div class="empty-mark"><img src="/icon.png" alt=""></div><h2>{{ t('正在打开 BoltCode…') }}</h2>
               </div>
               <div v-else-if="!hasThread" class="empty">
                 <div class="empty-mark">
                   <FolderOpen v-if="!appState.repository" /><Settings2 v-else-if="!appState.model.ready" />
                   <img v-else src="/icon.png" alt="">
                 </div>
-                <h2 v-if="!appState.repository">打开一个项目</h2>
-                <h2 v-else-if="!appState.model.ready">配置编程模型</h2>
-                <h2 v-else>开始一条开发对话</h2>
-                <p v-if="!appState.repository">可以选择空文件夹或 Git 仓库。</p>
-                <p v-else-if="appState.model.ready">{{ folderWorkspace ? '构建时直接修改所选文件夹' : appState.name }}</p>
-                <button v-if="!appState.repository" class="action primary" :disabled="choosing" @click="chooseRepository()"><FolderOpen /> 打开文件夹</button>
-                <button v-else-if="!appState.model.ready" class="action primary" @click="openSettings('models')"><Settings2 /> 配置模型</button>
+                <h2 v-if="!appState.repository">{{ t('打开一个项目') }}</h2>
+                <h2 v-else-if="!appState.model.ready">{{ t('配置编程模型') }}</h2>
+                <h2 v-else>{{ t('开始一条开发对话') }}</h2>
+                <p v-if="!appState.repository">{{ t('可以选择空文件夹或 Git 仓库。') }}</p>
+                <p v-else-if="appState.model.ready">{{ folderWorkspace ? t('构建时直接修改所选文件夹') : appState.name }}</p>
+                <button v-if="!appState.repository" class="action primary" :disabled="choosing" @click="chooseRepository()"><FolderOpen /> {{ t('打开文件夹') }}</button>
+                <button v-else-if="!appState.model.ready" class="action primary" @click="openSettings('models')"><Settings2 /> {{ t('配置模型') }}</button>
               </div>
               <ChatMessages v-else :key="chat?.id || ''" :chat-id="chat?.id || ''" :messages="chat?.messages || []" :running="currentRunning"
                 :streaming="currentRunning ? streaming : ''" :can-replay="!controlsBusy && !chat?.archived"
@@ -1425,40 +1426,40 @@ onUnmounted(() => {
                 @repair="repairDialog?.show($event)"
                 :can-undo="!running && !appState.checking && !chat?.merged && !chat?.archived" @undo="previewUndo" @review="openReview" @error="report" />
               <p v-if="currentRunning && phase && !streaming && !approval" class="thinking" role="status">
-                <span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>{{ phase }}</span>
+                <span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>{{ t(phase) }}</span>
               </p>
               <div v-if="canContinue" class="resume-row">
-                <span>{{ chat?.runState === 'failed' ? '上次执行失败' : '任务已停止' }}</span>
-                <button class="action outline" type="button" @click="resume"><Play /> 继续任务</button>
+                <span>{{ chat?.runState === 'failed' ? t('上次执行失败') : t('任务已停止') }}</span>
+                <button class="action outline" type="button" @click="resume"><Play /> {{ t('继续任务') }}</button>
               </div>
               <button v-if="chat?.branch && !currentRunning && !chat.merged && hasThread" class="change-card"
                 :aria-expanded="reviewOpen" aria-controls="changes-drawer" :disabled="!!running" @click="openReview">
-                <span class="change-icon"><Files /></span><strong>工作区改动</strong>
-                <span class="change-action">查看 Diff<ChevronRight /></span>
+                <span class="change-icon"><Files /></span><strong>{{ t('工作区改动') }}</strong>
+                <span class="change-action">{{ t('查看 Diff') }}<ChevronRight /></span>
               </button>
             </div>
           </div>
           <div class="dock">
             <Transition name="rise">
-              <button v-if="!followLatest" class="action outline jump-latest" type="button" @click="jumpLatest"><ArrowDown /> 最新消息</button>
+              <button v-if="!followLatest" class="action outline jump-latest" type="button" @click="jumpLatest"><ArrowDown /> {{ t('最新消息') }}</button>
             </Transition>
             <ApprovalNotice v-if="currentRunning && approval && !browserOverlay" :approval="approval" @answer="answerApproval" />
             <button v-else-if="approval && !currentRunning && activeThread" class="action outline pending-approval" type="button" @click="selectChat(activeThread.id)">
-              <Terminal /> {{ activeThread.title }} · 等待操作确认 <ArrowUpRight />
+              <Terminal /> {{ activeThread.title }} {{ t('· 等待操作确认') }} <ArrowUpRight />
             </button>
-            <section v-if="waitingMessages.length && !chat?.archived && !chat?.merged" class="message-queue" aria-label="待发送消息">
+            <section v-if="waitingMessages.length && !chat?.archived && !chat?.merged" class="message-queue" :aria-label="t('待发送消息')">
               <div class="message-queue-heading">
-                <span aria-live="polite"><ListOrdered /> 待发送 <small>{{ waitingMessages.length }}</small></span>
+                <span aria-live="polite"><ListOrdered /> {{ t('待发送') }} <small>{{ waitingMessages.length }}</small></span>
                 <button v-if="queuePaused" type="button" class="action queue-resume" :disabled="!!running || composerBlocked || !!editingQueued"
-                  @click="resumeQueue"><Play /> 继续发送</button>
+                  @click="resumeQueue"><Play /> {{ t('继续发送') }}</button>
               </div>
               <ol>
                 <li v-for="item in waitingMessages" :key="item.id" class="queued-message">
                   <template v-if="editingQueued?.id === item.id">
-                    <textarea ref="queueEditor" v-model="editingQueued.text" rows="2" aria-label="编辑待发送消息"
+                    <textarea ref="queueEditor" v-model="editingQueued.text" rows="2" :aria-label="t('编辑待发送消息')"
                       @keydown.esc.stop.prevent="editingQueued = undefined"></textarea>
-                    <button class="quiet-icon" type="button" aria-label="保存修改" title="保存修改" :disabled="!editingQueued.text.trim()" @click="saveQueuedEdit"><Check /></button>
-                    <button class="quiet-icon" type="button" aria-label="取消编辑" title="取消编辑" @click="editingQueued = undefined"><X /></button>
+                    <button class="quiet-icon" type="button" :aria-label="t('保存修改')" :title="t('保存修改')" :disabled="!editingQueued.text.trim()" @click="saveQueuedEdit"><Check /></button>
+                    <button class="quiet-icon" type="button" :aria-label="t('取消编辑')" :title="t('取消编辑')" @click="editingQueued = undefined"><X /></button>
                   </template>
                   <template v-else>
                     <div class="queued-content">
@@ -1467,95 +1468,95 @@ onUnmounted(() => {
                         :title="[...item.references, ...(item.attachments || []).map(file => file.name)].join('\n')">
                         <Files />{{ item.references.length + (item.attachments?.length || 0) }}</span>
                     </div>
-                    <button class="quiet-icon" type="button" aria-label="编辑排队消息" title="编辑排队消息" @click="editQueued(item)"><PencilLine /></button>
-                    <button class="quiet-icon" type="button" aria-label="退回输入框" title="退回输入框" @click="retractQueued(item)"><CornerUpLeft /></button>
-                    <button class="quiet-icon" type="button" aria-label="优先发送" :title="running ? '提到队首，当前轮结束后发送' : '优先发送这条消息'"
+                    <button class="quiet-icon" type="button" :aria-label="t('编辑排队消息')" :title="t('编辑排队消息')" @click="editQueued(item)"><PencilLine /></button>
+                    <button class="quiet-icon" type="button" :aria-label="t('退回输入框')" :title="t('退回输入框')" @click="retractQueued(item)"><CornerUpLeft /></button>
+                    <button class="quiet-icon" type="button" :aria-label="t('优先发送')" :title="running ? t('提到队首，当前轮结束后发送') : t('优先发送这条消息')"
                       :disabled="composerBlocked || !!editingQueued" @click="prioritizeQueued(item)"><ArrowUp /></button>
                   </template>
                 </li>
               </ol>
             </section>
-            <div v-if="chat?.archived" class="composer archive-state"><Archive /> 已归档
-              <button class="action outline" type="button" :disabled="controlsBusy" @click="setArchived(chat, false)"><ArchiveRestore /> 移出归档</button>
+            <div v-if="chat?.archived" class="composer archive-state"><Archive /> {{ t('已归档') }}
+              <button class="action outline" type="button" :disabled="controlsBusy" @click="setArchived(chat, false)"><ArchiveRestore /> {{ t('移出归档') }}</button>
             </div>
             <form v-else-if="!chat?.merged" class="composer" @submit.prevent="submit()">
               <FileMentions ref="fileMentions" :editor="editor" :chat-id="selected" :repository="appState.repository" :selected="references"
                 @pick="addReference" />
-              <ul v-if="references.length" class="reference-chips" aria-label="本轮引用的文件">
+              <ul v-if="references.length" class="reference-chips" :aria-label="t('本轮引用的文件')">
                 <li v-for="path in references" :key="path" :title="path"><FileCode2 /><span>{{ path }}</span>
-                  <button type="button" :aria-label="'移除引用 ' + path" @click="removeReference(path)"><X /></button>
+                  <button type="button" :aria-label="t('移除引用 ') + path" @click="removeReference(path)"><X /></button>
                 </li>
               </ul>
-              <ul v-if="attachments.length" class="reference-chips" aria-label="本轮附件">
+              <ul v-if="attachments.length" class="reference-chips" :aria-label="t('本轮附件')">
                 <li v-for="file in attachments" :key="file.id" :title="file.name"><Paperclip /><span>{{ file.name }}</span>
-                  <button type="button" :aria-label="'移除附件 ' + file.name" @click="removeAttachment(file.id)"><X /></button>
+                  <button type="button" :aria-label="t('移除附件 ') + file.name" @click="removeAttachment(file.id)"><X /></button>
                 </li>
               </ul>
-              <textarea ref="editor" v-model="prompt" rows="2" aria-label="给 BoltCode 发消息" placeholder="描述你想做的改动…"
+              <textarea ref="editor" v-model="prompt" rows="2" :aria-label="t('给 BoltCode 发消息')" :placeholder="t('描述你想做的改动…')"
                 :disabled="initializing || preparing" aria-autocomplete="list" aria-haspopup="listbox"
                 :aria-controls="fileMentions?.open ? 'reference-options' : undefined"
                 :aria-activedescendant="fileMentions?.open && fileMentions.hasOptions() ? 'reference-option-' + fileMentions.active : undefined"
                 @input="onEditorInput" @click="fileMentions?.update()" @blur="fileMentions?.dismiss()"
                 @keyup.left="fileMentions?.update()" @keyup.right="fileMentions?.update()" @keydown="editorKey"></textarea>
               <div class="tools">
-                <label class="select-control mode"><Settings2 class="mode-icon" aria-hidden="true" /><select v-model="mode" class="menu-select" aria-label="开发模式">
-                  <option value="build">构建</option><option value="plan">计划</option><option value="ask">问答</option>
+                <label class="select-control mode"><Settings2 class="mode-icon" aria-hidden="true" /><select v-model="mode" class="menu-select" :aria-label="t('开发模式')">
+                  <option value="build">{{ t('构建') }}</option><option value="plan">{{ t('计划') }}</option><option value="ask">{{ t('问答') }}</option>
                 </select><ChevronDown class="select-chevron" aria-hidden="true" /></label>
-                <button class="mention-toggle" type="button" aria-label="引用工作区文件" title="引用工作区文件 · @"
+                <button class="mention-toggle" type="button" :aria-label="t('引用工作区文件')" :title="t('引用工作区文件 · @')"
                   :aria-expanded="fileMentions?.open || false" :disabled="!appState.repository || initializing || references.length >= 6"
                   @click="insertReferenceTrigger"><AtSign /></button>
-                <button v-if="browserAvailable" class="mention-toggle" type="button" aria-label="授权 Agent 使用浏览器与桌面" title="授权 Agent 使用浏览器与桌面"
+                <button v-if="browserAvailable" class="mention-toggle" type="button" :aria-label="t('授权 Agent 使用浏览器与桌面')" :title="t('授权 Agent 使用浏览器与桌面')"
                   :disabled="controlsBusy" @click="openDesktopTools"><Monitor /></button>
-                <button class="mention-toggle" type="button" aria-label="添加附件" title="添加图片、文档、表格或视频"
+                <button class="mention-toggle" type="button" :aria-label="t('添加附件')" :title="t('添加图片、文档、表格或视频')"
                   :disabled="picking || composerBlocked || attachments.length >= 4" @click="addAttachments"><Paperclip /></button>
                 <details v-if="chat && (!controlsBusy || (managing && removalTarget?.kind === 'memory'))"
                   ref="memoryMenu" class="workspace-memory-menu" @toggle.self="loadWorkspaceMemory()">
-                  <summary class="mention-toggle" aria-label="工作区记忆" title="工作区记忆" aria-controls="workspace-memory-panel"><History /></summary>
+                  <summary class="mention-toggle" :aria-label="t('工作区记忆')" :title="t('工作区记忆')" aria-controls="workspace-memory-panel"><History /></summary>
                   <section id="workspace-memory-panel" class="workspace-memory-popover" aria-labelledby="workspace-memory-heading">
                     <header class="workspace-memory-header">
-                      <History aria-hidden="true" /><h2 id="workspace-memory-heading">工作区记忆</h2>
-                      <button class="quiet-icon" type="button" aria-label="关闭工作区记忆" title="关闭" @click="closeWorkspaceMemory(true)"><X /></button>
+                      <History aria-hidden="true" /><h2 id="workspace-memory-heading">{{ t('工作区记忆') }}</h2>
+                      <button class="quiet-icon" type="button" :aria-label="t('关闭工作区记忆')" :title="t('关闭')" @click="closeWorkspaceMemory(true)"><X /></button>
                     </header>
-                    <p v-if="memoryError" class="memory-empty" role="status">{{ memoryError }}</p>
-                    <p v-else-if="!workspaceMemory" class="memory-empty" role="status">正在读取记忆…</p>
+                    <p v-if="memoryError" class="memory-empty" role="status">{{ t(memoryError) }}</p>
+                    <p v-else-if="!workspaceMemory" class="memory-empty" role="status">{{ t('正在读取记忆…') }}</p>
                     <p v-else-if="!workspaceMemory.facts?.length && !workspaceMemory.checks?.length && !workspaceMemory.toolLessons?.length && !workspaceMemory.browserRecipes?.length && !workspaceMemory.notes?.length"
-                      class="memory-empty">暂无项目经验或对话笔记。</p>
+                      class="memory-empty">{{ t('暂无项目经验或对话笔记。') }}</p>
                     <WorkspaceMemoryList v-else :memory="workspaceMemory" editable @delete="confirmMemoryRemoval" />
                   </section>
                 </details>
                 <ModelPicker v-if="appState.models.length" ref="modelPicker" :model="appState.model" :groups="modelGroups" :disabled="controlsBusy"
                   @select="changeModel" @opened="modelPickerOpened" />
                 <button v-else type="button" class="model-label" :disabled="controlsBusy" @click="openSettings('models')">
-                  <span>配置模型</span><ChevronDown />
+                  <span>{{ t('配置模型') }}</span><ChevronDown />
                 </button>
                 <label v-if="appState.model.ready && appState.model.reasoningSupported" class="select-control effort-select">
                   <BrainCircuit class="mode-icon" aria-hidden="true" />
-                  <select class="menu-select" aria-label="思维强度" title="思维强度" :value="appState.model.reasoningEffort || 'auto'"
+                  <select class="menu-select" :aria-label="t('思维强度')" :title="t('思维强度')" :value="appState.model.reasoningEffort || 'auto'"
                     :disabled="controlsBusy" @change="changeReasoningEffort">
-                    <option value="auto">默认</option><option value="low">低</option><option value="medium">中</option>
-                    <option value="high">高</option><option value="xhigh">超高</option>
+                    <option value="auto">{{ t('默认') }}</option><option value="low">{{ t('低') }}</option><option value="medium">{{ t('中') }}</option>
+                    <option value="high">{{ t('高') }}</option><option value="xhigh">{{ t('超高') }}</option>
                   </select><ChevronDown class="select-chevron" aria-hidden="true" />
                 </label>
                 <button v-if="appState.repository" class="access-toggle" type="button" :aria-pressed="appState.fullAccess"
                   :disabled="controlsBusy || choosing"
-                  :title="appState.fullAccess ? '切回限制访问' : '常规命令逐条确认'" @click="toggleAccess">
+                  :title="appState.fullAccess ? t('切回限制访问') : t('常规命令逐条确认')" @click="toggleAccess">
                   <ShieldAlert v-if="appState.fullAccess" /><Shield v-else />
-                  <span>{{ appState.fullAccess ? '完全访问' : '限制访问' }}</span>
+                  <span>{{ appState.fullAccess ? t('完全访问') : t('限制访问') }}</span>
                 </button>
                 <div class="send-actions">
-                  <button v-if="currentRunning" class="send stop" type="button" :disabled="stopped" aria-label="停止" title="停止" @click="stop"><Square /></button>
+                  <button v-if="currentRunning" class="send stop" type="button" :disabled="stopped" :aria-label="t('停止')" :title="t('停止')" @click="stop"><Square /></button>
                   <button v-if="!currentRunning || prompt.trim() || attachments.length" class="send" type="submit" :disabled="(!prompt.trim() && !attachments.length) || composerBlocked || picking"
-                    :aria-label="willQueue ? '加入发送队列' : '发送消息'"
-                    :title="willQueue ? 'Enter 加入队列 · Shift+Enter 换行' : 'Enter 发送 · Shift+Enter 换行'"><ArrowUp /></button>
+                    :aria-label="willQueue ? t('加入发送队列') : t('发送消息')"
+                    :title="willQueue ? t('Enter 加入队列 · Shift+Enter 换行') : t('Enter 发送 · Shift+Enter 换行')"><ArrowUp /></button>
                 </div>
               </div>
             </form>
-            <div v-else class="composer resolved"><CircleCheck /> 已合并到 {{ chat.base }} <button class="action outline" @click="newChat"><Plus /> 新对话</button></div>
+            <div v-else class="composer resolved"><CircleCheck /> {{ t('已合并到') }} {{ chat.base }} <button class="action outline" @click="newChat"><Plus /> {{ t('新对话') }}</button></div>
           </div>
         </div>
 
         <Transition name="veil">
-          <button v-if="reviewOverlay || browserOverlay" class="drawer-scrim" type="button" aria-label="返回对话"
+          <button v-if="reviewOverlay || browserOverlay" class="drawer-scrim" type="button" :aria-label="t('返回对话')"
             @click="browserOverlay ? closeBrowser() : closeReview(true)"></button>
         </Transition>
         <Transition name="drawer">
@@ -1564,13 +1565,13 @@ onUnmounted(() => {
             :project-checks="appState.projectChecks" :check-run-id="appState.checkRunId" :agent-busy="!!running" @configure="openProjectSettings"
             @close="closeReview(true)" @expand="reviewExpanded = !reviewExpanded" @merged="refresh().catch(report)" @repair="repairDialog?.show()" />
         </Transition>
-        <PaneDivider v-if="reviewSplit" v-model="reviewWidth" panel-id="changes-drawer" label="调整改动审查宽度"
+        <PaneDivider v-if="reviewSplit" v-model="reviewWidth" panel-id="changes-drawer" :label="t('调整改动审查宽度')"
           :min-width="320" :remaining-width="320" @resizing="reviewResizing = $event" @save="savePaneWidth('review-width', reviewWidth)" />
         <BrowserPanel ref="browserPanel" v-if="browserAvailable" v-model:scope="browserView" :open="browserOpen" :agent-ready="agentBrowserReady"
           :agent-run="browserRun" :can-stop="browserOverlay && !!running && !stopped" @close="closeBrowser()" @stop="stop">
           <ApprovalNotice v-if="browserOverlay && approval && currentRunning" :approval="approval" @answer="answerApproval" />
         </BrowserPanel>
-        <PaneDivider v-if="browserOpen" v-model="browserWidth" class="browser-divider" panel-id="browser-drawer" label="调整浏览器宽度"
+        <PaneDivider v-if="browserOpen" v-model="browserWidth" class="browser-divider" panel-id="browser-drawer" :label="t('调整浏览器宽度')"
           :min-width="325" :remaining-width="browserOverlay ? 24 : 320" @resizing="browserResizing = $event" @save="savePaneWidth('browser-width', browserWidth)" />
       </div>
     </main>
@@ -1585,34 +1586,34 @@ onUnmounted(() => {
         :style="{ left: threadMenu.x + 'px', top: threadMenu.y + 'px' }" @keydown="threadMenuKey">
         <button type="button" role="menuitem" :disabled="controlsBusy" @click="setArchived(threadMenu.chat, !threadMenu.chat.archived)">
           <ArchiveRestore v-if="threadMenu.chat.archived" /><Archive v-else />
-          {{ threadMenu.chat.archived ? '移出归档' : '归档' }}
+          {{ threadMenu.chat.archived ? t('移出归档') : t('归档') }}
         </button>
         <button class="destructive" type="button" role="menuitem" :disabled="controlsBusy" @click="confirmChatRemoval(threadMenu.chat)">
-          <Trash2 /> 删除
+          <Trash2 /> {{ t('删除') }}
         </button>
       </div>
     </Transition>
     <dialog ref="removalDialog" class="settings-dialog removal-dialog" aria-labelledby="removal-title" aria-describedby="removal-detail"
       @cancel="managing && $event.preventDefault()" @close="afterDialogExit($event, () => { removalTarget = undefined })">
       <form v-if="removalTarget" @submit.prevent="removeRecords">
-        <h2 id="removal-title"><Trash2 /> {{ removalAction }}？</h2>
+        <h2 id="removal-title"><Trash2 /> {{ t('{0}？', t(removalAction)) }}</h2>
         <div id="removal-detail">
           <p><strong>{{ removalTarget.name }}</strong></p>
-          <p v-if="removalTarget.kind === 'chat'" class="muted">对话、草稿和相关记忆会永久删除。Git 工作区文件会保留。</p>
+          <p v-if="removalTarget.kind === 'chat'" class="muted">{{ t('对话、草稿和相关记忆会永久删除。Git 工作区文件会保留。') }}</p>
           <p v-else-if="removalTarget.kind === 'memory'" class="muted">
-            {{ removalTarget.projectWide ? '此项目的后续对话将停止召回这条记忆。' : '此对话后续将停止召回这条笔记。' }}已有对话和当时的引用记录会保留。
+            {{ removalTarget.projectWide ? t('此项目的后续对话将停止召回这条记忆。') : t('此对话后续将停止召回这条笔记。') }}{{ t('已有对话和当时的引用记录会保留。') }}
           </p>
-          <p v-else class="muted">项目会从列表移除。磁盘上的项目和工作区文件会保留。</p>
+          <p v-else class="muted">{{ t('项目会从列表移除。磁盘上的项目和工作区文件会保留。') }}</p>
         </div>
         <label v-if="removalTarget.kind === 'project'" class="removal-option">
           <input v-model="deleteProjectRecords" type="checkbox" :disabled="managing">
-          同时永久删除此项目的对话、草稿和项目设置
+          {{ t('同时永久删除此项目的对话、草稿和项目设置') }}
         </label>
-        <p v-if="removalError" class="failure" role="alert">{{ removalError }}</p>
+        <p v-if="removalError" class="failure" role="alert">{{ t(removalError) }}</p>
         <div class="actions">
-          <button class="action outline" type="button" autofocus :disabled="managing" @click="removalDialog?.close()">取消</button>
+          <button class="action outline" type="button" autofocus :disabled="managing" @click="removalDialog?.close()">{{ t('取消') }}</button>
           <button class="action destructive-action" type="submit" :disabled="controlsBusy || choosing">
-            {{ removalAction }}
+            {{ t(removalAction) }}
           </button>
         </div>
       </form>
@@ -1620,23 +1621,23 @@ onUnmounted(() => {
     <dialog ref="accessDialog" class="settings-dialog access-dialog" aria-labelledby="access-title" aria-describedby="access-detail"
       @cancel="updatingAccess && $event.preventDefault()">
       <form @submit.prevent="setAccess(true)">
-        <h2 id="access-title"><ShieldAlert /> 启用完全访问？</h2>
+        <h2 id="access-title"><ShieldAlert /> {{ t('启用完全访问？') }}</h2>
         <div id="access-detail">
-          <p>常规命令将以你的 Windows 用户权限直接执行，可以访问当前工作区之外的文件。</p>
-          <p class="muted">此授权会为当前项目保存，重启后继续生效。已识别的高风险命令和 Git 提交仍需确认。</p>
+          <p>{{ t('常规命令将以你的 Windows 用户权限直接执行，可以访问当前工作区之外的文件。') }}</p>
+          <p class="muted">{{ t('此授权会为当前项目保存，重启后继续生效。已识别的高风险命令和 Git 提交仍需确认。') }}</p>
         </div>
         <div class="actions">
-          <button class="action outline" type="button" autofocus :disabled="updatingAccess" @click="accessDialog?.close()">取消</button>
-          <button class="action primary" type="submit" :disabled="updatingAccess">允许完全访问</button>
+          <button class="action outline" type="button" autofocus :disabled="updatingAccess" @click="accessDialog?.close()">{{ t('取消') }}</button>
+          <button class="action primary" type="submit" :disabled="updatingAccess">{{ t('允许完全访问') }}</button>
         </div>
       </form>
     </dialog>
     <dialog ref="renameDialog" class="settings-dialog rename-dialog">
       <form @submit.prevent="saveRename">
-        <header><h2>重命名对话</h2><button class="icon-button" type="button" aria-label="关闭" @click="renameDialog?.close()"><X /></button></header>
-        <label>名称<input v-model.trim="renameTitle" required maxlength="100" autofocus></label>
-        <p v-if="renameError" class="failure" role="alert">{{ renameError }}</p>
-        <button class="action primary settings-save" :disabled="renaming">保存</button>
+        <header><h2>{{ t('重命名对话') }}</h2><button class="icon-button" type="button" :aria-label="t('关闭')" @click="renameDialog?.close()"><X /></button></header>
+        <label>{{ t('名称') }}<input v-model.trim="renameTitle" required maxlength="100" autofocus></label>
+        <p v-if="renameError" class="failure" role="alert">{{ t(renameError) }}</p>
+        <button class="action primary settings-save" :disabled="renaming">{{ t('保存') }}</button>
       </form>
     </dialog>
   </div>
@@ -1646,7 +1647,7 @@ onUnmounted(() => {
         <CircleAlert v-if="toast.kind === 'error'" aria-hidden="true" />
         <CircleCheck v-else-if="toast.kind === 'success'" aria-hidden="true" />
         <Info v-else aria-hidden="true" />
-        <span>{{ toast.text }}</span>
+        <span>{{ translateNotice(toast.text) }}</span>
       </div>
     </Transition>
   </div>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from './i18n'
 import { onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { Copy, Minus, Square, X } from '@lucide/vue'
 import { desktopRuntime } from './native'
@@ -57,15 +58,15 @@ defineExpose({ toggleMaximise })
 </script>
 
 <template>
-  <div class="window-controls" role="group" aria-label="窗口控制">
-    <button type="button" class="caption-button" aria-label="最小化" title="最小化" :disabled="!controller" @click="run('Minimise')">
+  <div class="window-controls" role="group" :aria-label="t('窗口控制')">
+    <button type="button" class="caption-button" :aria-label="t('最小化')" :title="t('最小化')" :disabled="!controller" @click="run('Minimise')">
       <Minus aria-hidden="true" />
     </button>
-    <button type="button" class="caption-button" :aria-label="maximised ? '还原窗口' : '最大化'"
-      :title="maximised ? '还原窗口' : '最大化'" :disabled="!controller || toggling" @click="toggleMaximise">
+    <button type="button" class="caption-button" :aria-label="maximised ? t('还原窗口') : t('最大化')"
+      :title="maximised ? t('还原窗口') : t('最大化')" :disabled="!controller || toggling" @click="toggleMaximise">
       <Copy v-if="maximised" aria-hidden="true" /><Square v-else aria-hidden="true" />
     </button>
-    <button type="button" class="caption-button caption-close" aria-label="关闭窗口" title="关闭窗口" :disabled="!controller" @click="run('Close')">
+    <button type="button" class="caption-button caption-close" :aria-label="t('关闭窗口')" :title="t('关闭窗口')" :disabled="!controller" @click="run('Close')">
       <X aria-hidden="true" />
     </button>
   </div>

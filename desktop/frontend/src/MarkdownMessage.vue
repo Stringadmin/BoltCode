@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from './i18n'
 import { computed } from 'vue'
 import DOMPurify from 'dompurify'
 import { marked, type Token, type Tokens } from 'marked'
@@ -41,8 +42,8 @@ const blocks = computed(() => {
     <template v-for="(part, index) in blocks" :key="index">
       <figure v-if="part.kind === 'code'" class="code-block">
         <figcaption>
-          <span>{{ part.language || '代码' }}</span>
-          <CopyButton :text="part.text" label="复制代码" />
+          <span>{{ part.language || t('代码') }}</span>
+          <CopyButton :text="part.text" :label="t('复制代码')" />
         </figcaption>
         <pre><code v-if="part.highlighted" v-html="part.highlighted"></code><code v-else>{{ part.text }}</code></pre>
       </figure>

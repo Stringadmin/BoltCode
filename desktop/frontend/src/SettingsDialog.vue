@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { locale, setLocale, t } from './i18n'
 import { nextTick, ref } from 'vue'
-import { Cable, FolderOpen, Palette, Settings2, X } from '@lucide/vue'
+import { Cable, FolderOpen, Languages, Palette, Settings2, X } from '@lucide/vue'
 import AppearanceSettings from './AppearanceSettings.vue'
 import ModelSettings from './ModelSettings.vue'
 import ProjectSettings from './ProjectSettings.vue'
@@ -14,6 +15,7 @@ const tabs = [
   { id: 'models', label: '模型与渠道', icon: Cable },
   { id: 'project', label: '项目', icon: FolderOpen },
   { id: 'appearance', label: '外观', icon: Palette },
+  { id: 'language', label: '语言', icon: Languages },
 ] as const
 type Tab = typeof tabs[number]['id']
 const active = ref<Tab>('models')
@@ -44,17 +46,24 @@ defineExpose({ open })
     @keydown.ctrl.n.stop @keydown.ctrl.o.stop>
     <div v-if="visible" class="settings-layout">
       <header class="settings-top">
-        <h1 id="settings-title"><Settings2 /> 设置 <small class="muted">{{ version }}</small></h1>
-        <button class="quiet-icon" type="button" aria-label="关闭设置" title="关闭设置" autofocus @click="dialog?.close()"><X /></button>
+        <h1 id="settings-title"><Settings2 /> {{ t('设置') }} <small class="muted">{{ t(version) }}</small></h1>
+        <button class="quiet-icon" type="button" :aria-label="t('关闭设置')" :title="t('关闭设置')" autofocus @click="dialog?.close()"><X /></button>
       </header>
-      <nav class="settings-nav" aria-label="设置分类">
+      <nav class="settings-nav" :aria-label="t('设置分类')">
         <button v-for="tab in tabs" :key="tab.id" type="button" :aria-current="active === tab.id ? 'page' : undefined"
-          @click="switchTab(tab.id)"><component :is="tab.icon" /> <span>{{ tab.label }}</span></button>
+          @click="switchTab(tab.id)"><component :is="tab.icon" /> <span>{{ t(tab.label) }}</span></button>
       </nav>
       <div ref="body" class="settings-body">
         <ModelSettings v-if="active === 'models'" :active="state.model" :models="state.models" :channels="state.modelChannels" :providers="state.providers" @saved="emit('saved')" />
         <ProjectSettings v-else-if="active === 'project'" :state="state" :rules="rules" @saved="emit('saved')" @access="emit('access')" @archive="emit('archive', $event)" />
-        <AppearanceSettings v-else :appearance="appearance" @change="emit('appearance', $event)" />
+        <AppearanceSettings v-else-if="active === 'appearance'" :appearance="appearance" @change="emit('appearance', $event)" />
+        <section v-else class="settings-page">
+          <div class="settings-page-heading"><h2>{{ t('界面语言') }}</h2></div>
+          <div class="settings-segmented" role="group" :aria-label="t('界面语言')">
+            <button type="button" lang="zh-CN" :aria-pressed="locale === 'zh-CN'" @click="setLocale('zh-CN')">简体中文</button>
+            <button type="button" lang="en" :aria-pressed="locale === 'en'" @click="setLocale('en')">English</button>
+          </div>
+        </section>
       </div>
     </div>
   </dialog>

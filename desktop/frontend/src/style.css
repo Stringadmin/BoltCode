@@ -827,11 +827,11 @@ button.undo-trigger:hover { color: var(--active); background: var(--tint); }
 }
 .settings-nav button {
   display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 5px 9px; border-radius: 7px;
-  text-align: left; color: var(--muted); white-space: nowrap; font-size: 13px;
+  text-align: left; color: var(--muted); font-size: 13px;
 }
 .settings-nav button:hover { background: var(--paper); color: var(--ink); }
 .settings-nav button[aria-current="page"] { background: var(--tint); color: var(--active); font-weight: 650; }
-.settings-nav button svg { width: 15px; height: 15px; }
+.settings-nav button svg { width: 15px; height: 15px; flex: none; }
 .settings-body { overflow: auto; min-height: 0; min-width: 0; padding: 24px clamp(15px, 3.4vw, 34px); }
 .settings-page { display: grid; gap: 15px; min-width: 0; }
 .settings-page h2 { font-size: 20px; font-weight: 680; }

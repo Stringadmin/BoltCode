@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { locale, t } from './i18n'
 import { computed, ref, watch } from 'vue'
 import { ChevronDown, CircleAlert, CircleCheck, CircleX, ListTree } from '@lucide/vue'
 import CopyButton from './CopyButton.vue'
@@ -22,16 +23,16 @@ const toolSummary = computed(() => {
     }
   }
   if (!reads && !shellCalls) return ''
-  const shell = shellCalls ? `终端成功 ${shellSucceeded}/${shellCalls}` : '未调用终端'
-  return reads ? `读取 ${reads} 次 · ${shell}` : shell
+  const shell = shellCalls ? t('终端成功 {0}/{1}', shellSucceeded, shellCalls) : t('未调用终端')
+  return reads ? t('读取 {0} 次 · {1}', reads, shell) : shell
 })
 const elapsed = computed(() => {
   if (props.durationMs === undefined) return ''
-  if (props.durationMs < 1000) return '不到 1 秒'
+  if (props.durationMs < 1000) return t('不到 1 秒')
   const seconds = Math.floor(props.durationMs / 1000)
   const hours = Math.floor(seconds / 3600)
   const minutes = Math.floor(seconds / 60) % 60
-  return [hours && hours + ' 小时', minutes && minutes + ' 分钟', seconds % 60 + ' 秒'].filter(Boolean).join(' ')
+  return [hours && t('{0} 小时', hours), minutes && t('{0} 分钟', minutes), t('{0} 秒', seconds % 60)].filter(Boolean).join(' ')
 })
 
 const activityNames: Record<string, string> = {
@@ -60,22 +61,22 @@ function showOutput(event: Event, index: number) {
   <details class="turn-process" :open="running" @toggle="showSteps">
     <summary>
       <ListTree aria-hidden="true" />
-      <span>执行过程</span><span v-if="toolSummary" class="process-evidence" title="按本轮工具记录统计，终端调用含命令和诊断">{{ toolSummary }}</span><span v-if="elapsed" class="process-elapsed">用时 {{ elapsed }}</span>
-      <CircleAlert v-if="failed" class="failure" aria-label="有步骤失败" />
+      <span>{{ t('执行过程') }}</span><span v-if="toolSummary" class="process-evidence" :title="t('按本轮工具记录统计，终端调用含命令和诊断')">{{ toolSummary }}</span><span v-if="elapsed" class="process-elapsed">{{ t('用时') }} {{ elapsed }}</span>
+      <CircleAlert v-if="failed" class="failure" :aria-label="t('有步骤失败')" />
       <ChevronDown class="activity-chevron" aria-hidden="true" />
     </summary>
     <ol v-if="rendered" class="process-steps">
-      <li v-for="(step, index) in steps" :key="index" v-memo="[step, expandedOutputs.has(index)]">
+      <li v-for="(step, index) in steps" :key="index" v-memo="[step, expandedOutputs.has(index), locale]">
         <div v-if="step.role === 'assistant'" class="process-note"><MarkdownMessage :text="step.text" /></div>
         <div v-else class="process-tool">
-          <CircleX v-if="step.failed" class="failure" aria-label="失败" />
-          <CircleCheck v-else class="success" aria-label="成功" />
-          <span>{{ activityNames[step.text] || step.text }}</span>
+          <CircleX v-if="step.failed" class="failure" :aria-label="t('失败')" />
+          <CircleCheck v-else class="success" :aria-label="t('成功')" />
+          <span>{{ t(activityNames[step.text] || step.text) }}</span>
           <code v-if="step.detail">{{ step.detail }}</code>
           <details v-if="step.output" class="tool-output" @toggle="showOutput($event, index)">
-            <summary>输出<ChevronDown /></summary>
+            <summary>{{ t('输出') }}<ChevronDown /></summary>
             <div v-if="expandedOutputs.has(index)" class="tool-output-body">
-              <CopyButton :text="step.output" label="复制命令输出" />
+              <CopyButton :text="step.output" :label="t('复制命令输出')" />
               <pre>{{ step.output }}</pre>
             </div>
           </details>

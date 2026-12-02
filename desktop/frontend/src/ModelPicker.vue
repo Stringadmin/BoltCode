@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from './i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Cable, Check, ChevronDown, Cpu } from '@lucide/vue'
 import type { Model } from './native'
@@ -136,17 +137,17 @@ defineExpose({ close })
   <div class="model-picker">
     <button ref="trigger" class="model-picker-trigger" type="button" aria-haspopup="listbox" :aria-expanded="open"
       aria-controls="model-picker-options" popovertarget="model-picker-options" :aria-disabled="disabled"
-      :aria-label="'当前模型 · ' + (model.label || '选择模型')"
-      :title="[model.label, showChannel ? channel : ''].filter(Boolean).join(' · ') || '选择模型'" @click.prevent="toggle" @keydown="triggerKey">
-      <Cpu aria-hidden="true" /><span class="model-picker-name">{{ model.label || '选择模型' }}</span>
+      :aria-label="t('当前模型 · ') + (model.label || t('选择模型'))"
+      :title="[model.label, showChannel ? channel : ''].filter(Boolean).join(' · ') || t('选择模型')" @click.prevent="toggle" @keydown="triggerKey">
+      <Cpu aria-hidden="true" /><span class="model-picker-name">{{ model.label || t('选择模型') }}</span>
       <span v-if="showChannel" class="model-picker-channel">{{ channel }}</span><ChevronDown class="model-picker-chevron" aria-hidden="true" />
     </button>
-    <div id="model-picker-options" ref="menu" class="model-picker-menu" popover="auto" role="listbox" aria-label="选择模型" tabindex="-1"
+    <div id="model-picker-options" ref="menu" class="model-picker-menu" popover="auto" role="listbox" :aria-label="t('选择模型')" tabindex="-1"
       :aria-activedescendant="open && highlighted ? optionID(highlighted) : undefined" @toggle="syncOpen" @keydown="menuKey">
       <div v-for="(group, index) in groups" :key="group.id" class="model-picker-group" role="group" :aria-labelledby="'model-picker-group-' + index">
         <div :id="'model-picker-group-' + index" class="model-picker-heading">
           <Cable aria-hidden="true" /><span>{{ group.label }}</span>
-          <small v-if="group.models.some(item => item.label === group.label)">渠道</small>
+          <small v-if="group.models.some(item => item.label === group.label)">{{ t('渠道') }}</small>
         </div>
         <div v-for="item in group.models" :id="optionID(item.id)" :key="item.id" class="model-picker-option" role="option"
           :aria-selected="item.id === model.id" :aria-disabled="!item.ready" :data-highlighted="item.id === highlighted"
@@ -154,7 +155,7 @@ defineExpose({ close })
           <span class="model-picker-description">
             <strong>{{ item.label }}</strong><small v-if="item.name !== item.label">{{ item.name }}</small>
           </span>
-          <span v-if="!item.ready" class="model-picker-unavailable">未就绪</span>
+          <span v-if="!item.ready" class="model-picker-unavailable">{{ t('未就绪') }}</span>
           <Check v-else-if="item.id === model.id" class="model-picker-check" aria-hidden="true" />
         </div>
       </div>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from './i18n'
 import { computed, onMounted, ref } from 'vue'
 import { ExternalLink, Radio, RefreshCw, Square, X } from '@lucide/vue'
 import { native } from './native'
@@ -42,17 +43,17 @@ defineExpose({ refresh })
 </script>
 
 <template>
-  <button v-if="label" class="action outline" type="button" :title="label" aria-haspopup="dialog" @click="show"><Radio />{{ label }}</button>
+  <button v-if="label" class="action outline" type="button" :title="t(label)" aria-haspopup="dialog" @click="show"><Radio />{{ t(label) }}</button>
   <dialog ref="dialog" class="settings-dialog preview-dialog" aria-labelledby="preview-title">
-    <header><h2 id="preview-title"><Radio /> 项目预览</h2><button class="quiet-icon" type="button" aria-label="关闭" @click="dialog?.close()"><X /></button></header>
+    <header><h2 id="preview-title"><Radio /> {{ t('项目预览') }}</h2><button class="quiet-icon" type="button" :aria-label="t('关闭')" @click="dialog?.close()"><X /></button></header>
     <p class="preview-address">{{ info?.url }}</p>
     <code>{{ info?.command }}</code>
     <pre v-if="info?.output">{{ info.output }}</pre>
     <p v-if="info?.detail" class="muted">{{ info.detail }}</p>
     <div class="actions">
-      <button class="quiet-icon" type="button" aria-label="刷新输出" title="刷新输出" @click="refresh"><RefreshCw /></button>
-      <button class="action outline" type="button" :disabled="busy" @click="stop"><Square />{{ info?.state === 'exited' ? '清除' : '停止预览' }}</button>
-      <button class="action primary" type="button" :disabled="info?.state !== 'ready'" @click="openPage"><ExternalLink />打开页面</button>
+      <button class="quiet-icon" type="button" :aria-label="t('刷新输出')" :title="t('刷新输出')" @click="refresh"><RefreshCw /></button>
+      <button class="action outline" type="button" :disabled="busy" @click="stop"><Square />{{ info?.state === 'exited' ? t('清除') : t('停止预览') }}</button>
+      <button class="action primary" type="button" :disabled="info?.state !== 'ready'" @click="openPage"><ExternalLink />{{ t('打开页面') }}</button>
     </div>
   </dialog>
 </template>

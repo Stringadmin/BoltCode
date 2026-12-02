@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from './i18n'
 import { ref } from 'vue'
 import { ChevronDown, Monitor, RefreshCw, X } from '@lucide/vue'
 import { native, type BrowserPermission, type DesktopAccess, type DesktopWindow } from './native'
@@ -56,38 +57,38 @@ defineExpose({ show })
   <dialog ref="dialog" class="settings-dialog desktop-tools-dialog" aria-labelledby="desktop-tools-title" @cancel="busy && $event.preventDefault()">
     <form @submit.prevent="save">
       <header>
-        <h2 id="desktop-tools-title"><Monitor /> Agent 浏览器与桌面</h2>
-        <button class="quiet-icon" type="button" aria-label="关闭桌面工具设置" :disabled="busy" @click="dialog?.close()"><X /></button>
+        <h2 id="desktop-tools-title"><Monitor /> {{ t('Agent 浏览器与桌面') }}</h2>
+        <button class="quiet-icon" type="button" :aria-label="t('关闭桌面工具设置')" :disabled="busy" @click="dialog?.close()"><X /></button>
       </header>
-      <p v-if="access && !access.available" class="muted">桌面工具需要 Windows 和 .NET Framework 4.8。</p>
-      <p v-else-if="!chat" class="muted">选择项目并建立对话后，可以授权 Agent 读取和操作。</p>
+      <p v-if="access && !access.available" class="muted">{{ t('桌面工具需要 Windows 和 .NET Framework 4.8。') }}</p>
+      <p v-else-if="!chat" class="muted">{{ t('选择项目并建立对话后，可以授权 Agent 读取和操作。') }}</p>
       <fieldset v-else class="desktop-tool-options" :disabled="busy || !access?.available">
-        <label>Agent 浏览器
+        <label>{{ t('Agent 浏览器') }}
           <span class="select-control settings-select">
             <select v-model="browser" class="menu-select">
-              <option value="ask">使用时询问</option>
-              <option value="allow">允许本对话使用</option>
-              <option value="off">禁止本对话使用</option>
+              <option value="ask">{{ t('使用时询问') }}</option>
+              <option value="allow">{{ t('允许本对话使用') }}</option>
+              <option value="off">{{ t('禁止本对话使用') }}</option>
             </select><ChevronDown class="select-chevron" aria-hidden="true" />
           </span>
         </label>
-        <label>允许本对话访问的窗口
+        <label>{{ t('允许本对话访问的窗口') }}
           <span class="desktop-window-picker">
             <span class="select-control settings-select">
               <select v-model="target" class="menu-select">
-                <option value="">未授权</option>
+                <option value="">{{ t('未授权') }}</option>
                 <option v-for="window in windows" :key="window.id" :value="window.id">{{ window.title }}</option>
               </select><ChevronDown class="select-chevron" aria-hidden="true" />
             </span>
-            <button class="quiet-icon" type="button" title="读取窗口列表" aria-label="读取窗口列表" @click="loadWindows"><RefreshCw /></button>
+            <button class="quiet-icon" type="button" :title="t('读取窗口列表')" :aria-label="t('读取窗口列表')" @click="loadWindows"><RefreshCw /></button>
           </span>
         </label>
-        <p class="muted">读取的内容会发给当前模型。访问新站点、点击或填写时会请求确认。</p>
+        <p class="muted">{{ t('读取的内容会发给当前模型。访问新站点、点击或填写时会请求确认。') }}</p>
       </fieldset>
-      <p v-if="error" class="failure" role="alert">{{ error }}</p>
+      <p v-if="error" class="failure" role="alert">{{ t(error) }}</p>
       <div class="actions" v-if="chat && access?.available">
-        <button class="action outline" type="button" :disabled="busy" @click="dialog?.close()">取消</button>
-        <button class="action primary" type="submit" :disabled="busy">保存授权</button>
+        <button class="action outline" type="button" :disabled="busy" @click="dialog?.close()">{{ t('取消') }}</button>
+        <button class="action primary" type="submit" :disabled="busy">{{ t('保存授权') }}</button>
       </div>
     </form>
   </dialog>

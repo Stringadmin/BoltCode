@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from './i18n'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ArrowLeft, ArrowRight, Globe, RotateCw, Square, X } from '@lucide/vue'
 import { browserNative, native } from './native'
@@ -171,33 +172,33 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <aside v-show="open" id="browser-drawer" class="browser-panel" aria-label="内置浏览器">
+  <aside v-show="open" id="browser-drawer" class="browser-panel" :aria-label="t('内置浏览器')">
     <header class="browser-heading">
-      <div><Globe /><strong>{{ scope === 'agent' ? 'Agent 浏览器' : '浏览器' }}</strong></div>
+      <div><Globe /><strong>{{ scope === 'agent' ? t('Agent 浏览器') : t('浏览器') }}</strong></div>
       <div class="browser-session-actions">
         <button v-if="agentReady" class="action outline" type="button" :disabled="actionPending"
-          @click="scope = scope === 'manual' ? 'agent' : 'manual'">{{ scope === 'manual' ? '查看 Agent' : '手动浏览' }}</button>
+          @click="scope = scope === 'manual' ? 'agent' : 'manual'">{{ scope === 'manual' ? t('查看 Agent') : t('手动浏览') }}</button>
         <button v-if="scope === 'agent' && agentRun" class="action outline" type="button" :disabled="!ready || actionPending"
-          @click="changeControl">{{ controlled ? '接管' : '交回 Agent' }}</button>
-        <button v-if="canStop" class="quiet-icon" type="button" title="停止任务" aria-label="停止任务" @click="emit('stop')"><Square /></button>
-        <button class="quiet-icon" type="button" title="收起浏览器" aria-label="收起浏览器" @click="emit('close')"><X /></button>
+          @click="changeControl">{{ controlled ? t('接管') : t('交回 Agent') }}</button>
+        <button v-if="canStop" class="quiet-icon" type="button" :title="t('停止任务')" :aria-label="t('停止任务')" @click="emit('stop')"><Square /></button>
+        <button class="quiet-icon" type="button" :title="t('收起浏览器')" :aria-label="t('收起浏览器')" @click="emit('close')"><X /></button>
       </div>
     </header>
     <form class="browser-toolbar" @submit.prevent="navigate">
-      <button class="quiet-icon" type="button" aria-label="后退" title="后退" :disabled="!ready || controlled || actionPending || !state?.back" @click="run('Move', 'back')"><ArrowLeft /></button>
-      <button class="quiet-icon" type="button" aria-label="前进" title="前进" :disabled="!ready || controlled || actionPending || !state?.forward" @click="run('Move', 'forward')"><ArrowRight /></button>
-      <button class="quiet-icon" type="button" :aria-label="state?.loading ? '停止加载' : '刷新'" :title="state?.loading ? '停止加载' : '刷新'"
+      <button class="quiet-icon" type="button" :aria-label="t('后退')" :title="t('后退')" :disabled="!ready || controlled || actionPending || !state?.back" @click="run('Move', 'back')"><ArrowLeft /></button>
+      <button class="quiet-icon" type="button" :aria-label="t('前进')" :title="t('前进')" :disabled="!ready || controlled || actionPending || !state?.forward" @click="run('Move', 'forward')"><ArrowRight /></button>
+      <button class="quiet-icon" type="button" :aria-label="state?.loading ? t('停止加载') : t('刷新')" :title="state?.loading ? t('停止加载') : t('刷新')"
         :disabled="!ready || controlled || actionPending || (!state?.url && !state?.loading)" @click="run('Move', state?.loading ? 'stop' : 'reload')"><Square v-if="state?.loading" /><RotateCw v-else /></button>
-      <input ref="address" v-model="draft" type="text" inputmode="url" autocomplete="off" spellcheck="false" aria-label="网址"
-        placeholder="输入网址" :readonly="controlled" @input="edited = true" />
-      <button class="quiet-icon browser-go" type="submit" aria-label="打开网页" title="打开网页" :disabled="!ready || controlled || actionPending || !draft.trim()"><ArrowRight /></button>
+      <input ref="address" v-model="draft" type="text" inputmode="url" autocomplete="off" spellcheck="false" :aria-label="t('网址')"
+        :placeholder="t('输入网址')" :readonly="controlled" @input="edited = true" />
+      <button class="quiet-icon browser-go" type="submit" :aria-label="t('打开网页')" :title="t('打开网页')" :disabled="!ready || controlled || actionPending || !draft.trim()"><ArrowRight /></button>
     </form>
     <slot />
-    <p v-if="problem || state?.error" class="browser-problem" role="alert">{{ problem || state?.error }}</p>
+    <p v-if="problem || state?.error" class="browser-problem" role="alert">{{ t(problem || state?.error || '') }}</p>
     <div ref="viewport" class="browser-viewport" :aria-busy="state?.loading || (!ready && !problem)">
       <div v-if="!state?.url" class="browser-empty">
         <Globe aria-hidden="true" />
-        <span v-if="!ready && !problem">正在启动浏览器…</span>
+        <span v-if="!ready && !problem">{{ t('正在启动浏览器…') }}</span>
       </div>
     </div>
   </aside>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from './i18n'
 import { computed } from 'vue'
 import { ListChecks, ChevronDown, CircleCheck, FileCode2, FileText, Files, FlaskConical, History, LoaderCircle, Paperclip, RotateCcw } from '@lucide/vue'
 import CopyButton from './CopyButton.vue'
@@ -64,30 +65,30 @@ const turns = computed(() => {
       <div v-if="turn.user && turn.showUserDetails" class="user-turn">
         <div v-if="!turn.user.continuation" class="user-message">
           <p>{{ turn.user.text }}</p>
-          <ul v-if="turn.user.references?.length" class="reference-chips" aria-label="引用的文件">
+          <ul v-if="turn.user.references?.length" class="reference-chips" :aria-label="t('引用的文件')">
             <li v-for="path in turn.user.references" :key="path" :title="path"><FileCode2 /><span>{{ path }}</span></li>
           </ul>
-          <ul v-if="turn.user.attachments?.length" class="reference-chips" aria-label="附件">
+          <ul v-if="turn.user.attachments?.length" class="reference-chips" :aria-label="t('附件')">
             <li v-for="file in turn.user.attachments" :key="file.id" :title="file.name"><Paperclip /><span>{{ file.name }}</span></li>
           </ul>
         </div>
-        <span v-if="turn.user.projectRules?.length" class="turn-rules" :title="'本轮项目规则 · ' + turn.user.projectRules.join(', ')">
+        <span v-if="turn.user.projectRules?.length" class="turn-rules" :title="t('本轮项目规则 · ') + turn.user.projectRules.join(', ')">
           <FileText /> {{ turn.user.projectRules.join(' · ') }}
         </span>
         <details v-if="turn.user.workspaceMemory" class="turn-memory">
-          <summary class="turn-rules"><History /> 本轮记忆 <ChevronDown class="memory-chevron" /></summary>
+          <summary class="turn-rules"><History /> {{ t('本轮记忆') }} <ChevronDown class="memory-chevron" /></summary>
           <WorkspaceMemoryList :memory="turn.user.workspaceMemory" />
         </details>
-        <span v-if="turn.user.undone" class="undo-trigger muted"><CircleCheck /> 已撤回改动</span>
+        <span v-if="turn.user.undone" class="undo-trigger muted"><CircleCheck /> {{ t('已撤回改动') }}</span>
         <button v-else-if="turn.showUndo && turn.user.turnId && !turn.user.turnResult" class="undo-trigger" type="button" @click="emit('undo', turn.user.turnId)">
-          <RotateCcw /> 撤回本轮改动
+          <RotateCcw /> {{ t('撤回本轮改动') }}
         </button>
       </div>
-      <p v-if="turn.user?.recovered" class="turn-recovery">上次运行意外中断，继续前会核对工作区。</p>
+      <p v-if="turn.user?.recovered" class="turn-recovery">{{ t('上次运行意外中断，继续前会核对工作区。') }}</p>
       <details v-if="turn.user?.plan?.length" class="turn-plan" :open="running && turn.latest">
-        <summary><ListChecks /> 任务计划 <span>{{ turn.user.plan.filter(item => item.status === 'completed').length }}/{{ turn.user.plan.length }}</span></summary>
+        <summary><ListChecks /> {{ t('任务计划') }} <span>{{ turn.user.plan.filter(item => item.status === 'completed').length }}/{{ turn.user.plan.length }}</span></summary>
         <ul><li v-for="(item, i) in turn.user.plan" :key="i" :data-state="item.status">
-          <span>{{ item.status === 'completed' ? '已完成' : item.status === 'in_progress' ? '进行中' : '待执行' }}</span>{{ item.content }}
+          <span>{{ item.status === 'completed' ? t('已完成') : item.status === 'in_progress' ? t('进行中') : t('待执行') }}</span>{{ item.content }}
         </li></ul>
       </details>
       <TurnActivity v-if="turn.steps.length" :steps="turn.steps" :duration-ms="turn.user?.durationMs"
@@ -95,47 +96,47 @@ const turns = computed(() => {
       <div v-if="turn.reply" class="agent-message">
         <header class="response-heading">
           <img class="agent-mark" src="/icon.png" alt=""><strong>BoltCode</strong>
-          <div class="response-actions"><CopyButton :text="turn.reply" label="复制回复" /></div>
+          <div class="response-actions"><CopyButton :text="turn.reply" :label="t('复制回复')" /></div>
         </header>
         <div class="agent-response">
           <MarkdownMessage :text="turn.reply" />
         </div>
       </div>
-      <p v-for="(error, errorIndex) in turn.errors" :key="errorIndex" class="failure message-error" role="status">{{ error.text }}</p>
+      <p v-for="(error, errorIndex) in turn.errors" :key="errorIndex" class="failure message-error" role="status">{{ t(error.text) }}</p>
       <BrowserCheckCard v-for="check in turn.browserChecks" :key="check.id" :check="check" :chat-id="chatId"
         :disabled="!canReplay" @error="emit('error', $event)" />
-      <section v-if="turn.result || turn.repair" class="turn-result" aria-label="本轮结果">
-        <div v-if="turn.result" class="turn-result-heading"><Files /><strong>{{ resultTitle(turn.result) }}</strong>
-          <span>{{ turn.result.folder ? '文件工具记录' : '改动' }} {{ turn.result.files }} 个文件</span></div>
+      <section v-if="turn.result || turn.repair" class="turn-result" :aria-label="t('本轮结果')">
+        <div v-if="turn.result" class="turn-result-heading"><Files /><strong>{{ t(resultTitle(turn.result)) }}</strong>
+          <span>{{ t(turn.result.folder ? '文件工具记录 {0} 个文件' : '改动 {0} 个文件', turn.result.files) }}</span></div>
         <div v-if="turn.result" class="turn-result-checks">
-          <span v-if="turn.result.webPassed" class="success">网页验收通过 {{ turn.result.webPassed }}</span>
-          <span v-if="turn.result.webFailed" class="failure">网页断言未通过 {{ turn.result.webFailed }}</span>
-          <span v-if="turn.result.webErrors" class="failure">网页验收未完成 {{ turn.result.webErrors }}</span>
-          <span v-if="turn.result.webRequestErrors">验收请求未执行 {{ turn.result.webRequestErrors }} 次</span>
-          <span v-if="turn.result.passed" class="success">工作区检查通过 {{ turn.result.passed }}</span>
-          <span v-if="turn.result.failed" class="failure">工作区检查失败 {{ turn.result.failed }}</span>
-          <span v-if="turn.result.pending">工作区检查待运行 {{ turn.result.pending }}</span>
+          <span v-if="turn.result.webPassed" class="success">{{ t('网页验收通过') }} {{ turn.result.webPassed }}</span>
+          <span v-if="turn.result.webFailed" class="failure">{{ t('网页断言未通过') }} {{ turn.result.webFailed }}</span>
+          <span v-if="turn.result.webErrors" class="failure">{{ t('网页验收未完成') }} {{ turn.result.webErrors }}</span>
+          <span v-if="turn.result.webRequestErrors">{{ t('验收请求未执行') }} {{ turn.result.webRequestErrors }} {{ t('次') }}</span>
+          <span v-if="turn.result.passed" class="success">{{ t('工作区检查通过') }} {{ turn.result.passed }}</span>
+          <span v-if="turn.result.failed" class="failure">{{ t('工作区检查失败') }} {{ turn.result.failed }}</span>
+          <span v-if="turn.result.pending">{{ t('工作区检查待运行') }} {{ turn.result.pending }}</span>
           <span v-if="!turn.repair?.summary && !turn.verifying && !turn.result.pending && !turn.result.passed && !turn.result.failed &&
-            !turn.result.webPassed && !turn.result.webFailed && !turn.result.webErrors && !turn.result.webRequestErrors">尚无验证记录</span>
-          <span v-if="turn.result.skipped">未记录 {{ turn.result.skipped }} 个文件</span>
+            !turn.result.webPassed && !turn.result.webFailed && !turn.result.webErrors && !turn.result.webRequestErrors">{{ t('尚无验证记录') }}</span>
+          <span v-if="turn.result.skipped">{{ t('未记录') }} {{ turn.result.skipped }} {{ t('个文件') }}</span>
         </div>
         <div v-if="(turn.result?.files ?? 0) > 0 || turn.repair" class="actions">
-          <button v-if="turn.result && turn.result.files > 0 && !turn.result.folder" class="action outline" type="button" :disabled="running" @click="emit('review', $event)">查看工作区改动</button>
+          <button v-if="turn.result && turn.result.files > 0 && !turn.result.folder" class="action outline" type="button" :disabled="running" @click="emit('review', $event)">{{ t('查看工作区改动') }}</button>
           <button v-if="turn.result && turn.showUndo && turn.user?.turnId && !turn.user.undone" class="action outline" type="button" @click="emit('undo', turn.user.turnId)">
-            {{ turn.result.folder ? '预览与撤回' : '撤回本轮' }}</button>
+            {{ turn.result.folder ? t('预览与撤回') : t('撤回本轮') }}</button>
           <button v-if="turn.repair && turn.user?.turnId && (!readOnly || turn.repair.summary)" class="action outline" type="button"
             aria-haspopup="dialog" @click="emit('repair', turn.user.turnId)">
             <LoaderCircle v-if="turn.verifying" class="spinning" /><FlaskConical v-else />
-            {{ turn.verifying ? '对照运行中' : turn.repair.summary ? '查看修复对照' : '验证本轮修复' }}
+            {{ turn.verifying ? t('对照运行中') : turn.repair.summary ? t('查看修复对照') : t('验证本轮修复') }}
           </button>
           <span v-if="turn.repair?.summary && !turn.verifying" class="turn-repair-status"
             :class="{ success: turn.repair.status === 'confirmed', failure: ['after_failed', 'incomplete'].includes(turn.repair.status || '') }">
-            {{ turn.repair.summary }}
+            {{ t(turn.repair.summary) }}
           </span>
         </div>
       </section>
     </div>
-    <div v-if="streaming" key="stream" class="agent-message live-message" aria-label="BoltCode 正在回复">
+    <div v-if="streaming" key="stream" class="agent-message live-message" :aria-label="t('BoltCode 正在回复')">
       <header class="response-heading"><img class="agent-mark" src="/icon.png" alt=""><strong>BoltCode</strong></header>
       <p class="agent-response">{{ streaming }}</p>
     </div>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from './i18n'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 const width = defineModel<number>()
@@ -113,8 +114,8 @@ onBeforeUnmount(() => {
 <template>
   <div ref="divider" class="pane-divider" role="separator" tabindex="0"
     :aria-label="label" aria-orientation="vertical" :aria-controls="panelId"
-    :aria-valuemin="minimum" :aria-valuemax="maximum" :aria-valuenow="actualWidth" :aria-valuetext="actualWidth + ' 像素'"
-    title="左右拖动调整宽度 · 双击恢复默认"
+    :aria-valuemin="minimum" :aria-valuemax="maximum" :aria-valuenow="actualWidth" :aria-valuetext="actualWidth + t(' 像素')"
+    :title="t('左右拖动调整宽度 · 双击恢复默认')"
     @pointerdown="begin" @pointermove="move" @pointerup="finish" @pointercancel="finish" @lostpointercapture="finish"
     @dblclick="reset" @keydown="keydown">
     <span aria-hidden="true"></span>

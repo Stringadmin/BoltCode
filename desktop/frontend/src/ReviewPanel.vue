@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from './i18n'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { CircleCheck, FileCode2, Files, GitBranch, GitCompareArrows, GitMerge, LoaderCircle, Maximize2, Minimize2, RefreshCw, X } from '@lucide/vue'
 import CopyButton from './CopyButton.vue'
@@ -258,48 +259,48 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <aside id="changes-drawer" ref="panel" class="review" aria-label="改动审查" :aria-busy="loading" :inert="!open" tabindex="-1">
+  <aside id="changes-drawer" ref="panel" class="review" :aria-label="t('改动审查')" :aria-busy="loading" :inert="!open" tabindex="-1">
     <header class="review-heading">
-      <h2><Files /> 改动审查 <small v-if="review && !validated" class="review-refreshing" role="status">{{ loading ? '上次快照 · 正在核对…' : '上次快照' }}</small></h2>
+      <h2><Files /> {{ t('改动审查') }} <small v-if="review && !validated" class="review-refreshing" role="status">{{ loading ? t('上次快照 · 正在核对…') : t('上次快照') }}</small></h2>
       <div class="review-heading-actions">
-        <button class="quiet-icon" type="button" title="修复对照" aria-label="修复对照" aria-haspopup="dialog"
+        <button class="quiet-icon" type="button" :title="t('修复对照')" :aria-label="t('修复对照')" aria-haspopup="dialog"
           @click="emit('repair')"><GitCompareArrows /></button>
-        <button class="quiet-icon" type="button" title="重新扫描" aria-label="重新扫描" :disabled="loading || merging || verification.running" @click="scan"><RefreshCw :class="{ spinning: loading }" /></button>
-        <button class="quiet-icon" type="button" :title="expanded ? '恢复分栏' : '放大审查'" :aria-label="expanded ? '恢复分栏' : '放大审查'"
+        <button class="quiet-icon" type="button" :title="t('重新扫描')" :aria-label="t('重新扫描')" :disabled="loading || merging || verification.running" @click="scan"><RefreshCw :class="{ spinning: loading }" /></button>
+        <button class="quiet-icon" type="button" :title="expanded ? t('恢复分栏') : t('放大审查')" :aria-label="expanded ? t('恢复分栏') : t('放大审查')"
           :aria-pressed="expanded" @click="emit('expand')"><Minimize2 v-if="expanded" /><Maximize2 v-else /></button>
-        <button class="quiet-icon" type="button" aria-label="关闭改动审查" title="关闭" :disabled="merging" @click="emit('close')"><X /></button>
+        <button class="quiet-icon" type="button" :aria-label="t('关闭改动审查')" :title="t('关闭')" :disabled="merging" @click="emit('close')"><X /></button>
       </div>
     </header>
-    <p v-if="error" class="review-error failure" role="alert">{{ error }}</p>
-    <p v-if="loading && !review" class="muted review-empty busy-label" role="status"><LoaderCircle class="spinning" />正在读取改动…</p>
+    <p v-if="error" class="review-error failure" role="alert">{{ t(error) }}</p>
+    <p v-if="loading && !review" class="muted review-empty busy-label" role="status"><LoaderCircle class="spinning" />{{ t('正在读取改动…') }}</p>
     <template v-else-if="review">
-      <p v-if="!review.files.length" class="muted review-empty" role="status">没有文件改动。</p>
+      <p v-if="!review.files.length" class="muted review-empty" role="status">{{ t('没有文件改动。') }}</p>
       <div v-else class="review-content">
         <div class="review-files">
           <div class="review-summary">
-            <span>{{ review.files.length }} 个文件</span>
+            <span>{{ review.files.length }} {{ t('个文件') }}</span>
             <span class="success">+{{ totals.added }}</span><span class="failure">−{{ totals.deleted }}</span>
             <span v-if="totals.added || totals.deleted" class="delta-meter" aria-hidden="true">
               <i v-if="totals.added" class="delta-added" :style="{ flexGrow: totals.added }"></i>
               <i v-if="totals.deleted" class="delta-removed" :style="{ flexGrow: totals.deleted }"></i>
             </span>
           </div>
-          <nav class="file-list" aria-label="改动文件">
+          <nav class="file-list" :aria-label="t('改动文件')">
             <button v-for="file in review.files" :key="file.path" type="button" :aria-pressed="file.path === selected"
               :title="file.path" :disabled="merging || loading || !validated" @click="navigate(file)">
               <FileCode2 /><span class="file-label"><strong>{{ filename(file.path) }}</strong><small v-if="folder(file.path)">{{ folder(file.path) }}</small></span>
-              <span v-if="file.binary" class="muted">二进制</span>
+              <span v-if="file.binary" class="muted">{{ t('二进制') }}</span>
               <span v-else class="file-count"><span v-if="file.added" class="success">+{{ file.added }}</span><span v-if="file.deleted" class="failure">−{{ file.deleted }}</span></span>
             </button>
           </nav>
         </div>
-        <section class="patch-shell" aria-label="文件差异">
+        <section class="patch-shell" :aria-label="t('文件差异')">
           <header>
             <span :title="selected">{{ selectedFile?.path }}</span>
-            <CopyButton :text="validated ? diff : ''" label="复制 Diff" />
+            <CopyButton :text="validated ? diff : ''" :label="t('复制 Diff')" />
           </header>
-          <p v-if="loadingFile || (loading && !diff)" class="muted review-empty busy-label" role="status"><LoaderCircle class="spinning" />正在加载差异…</p>
-          <div v-else ref="patch" class="patch" aria-label="代码差异" tabindex="0">
+          <p v-if="loadingFile || (loading && !diff)" class="muted review-empty busy-label" role="status"><LoaderCircle class="spinning" />{{ t('正在加载差异…') }}</p>
+          <div v-else ref="patch" class="patch" :aria-label="t('代码差异')" tabindex="0">
             <div class="patch-lines">
               <div v-for="(line, index) in lines" :key="index" class="diff-line" :class="line.kind">
                 <span aria-hidden="true">{{ line.before }}</span><span aria-hidden="true">{{ line.after }}</span>
@@ -313,18 +314,18 @@ onUnmounted(() => {
         :disabled="merging || loading || !validated || !!checkRunId || agentBusy"
         @run="runChecks" @stop="stopChecks" @configure="emit('configure')" @refresh="scan" />
       <footer v-if="review.files.length && !archived" class="review-actions">
-        <p v-if="merged" class="success" role="status"><CircleCheck /> 已合并到 {{ review.base }}</p>
+        <p v-if="merged" class="success" role="status"><CircleCheck /> {{ t('已合并到') }} {{ review.base }}</p>
         <template v-else-if="confirming">
-          <p>合并 {{ review.files.length }} 个文件到 {{ review.base }}？</p>
+          <p>{{ t('合并') }} {{ review.files.length }} {{ t('个文件到') }} {{ review.base }}？</p>
           <div class="actions">
-            <button class="action outline" type="button" @click="confirming = false">返回</button>
-            <button class="action primary" type="button" :disabled="!canApply" @click="merge">确认合并</button>
+            <button class="action outline" type="button" @click="confirming = false">{{ t('返回') }}</button>
+            <button class="action primary" type="button" :disabled="!canApply" @click="merge">{{ t('确认合并') }}</button>
           </div>
         </template>
         <template v-else>
-          <span class="review-target" :title="'目标分支 ' + review.base"><GitBranch /> <code>{{ review.base }}</code></span>
+          <span class="review-target" :title="t('目标分支 ') + review.base"><GitBranch /> <code>{{ review.base }}</code></span>
           <button class="action primary" type="button" :disabled="merging || loadingFile || !!error || !canApply" @click="confirming = true">
-            <GitMerge />{{ merging ? '正在合并…' : '合并到 ' + review.base }}
+            <GitMerge />{{ merging ? t('正在合并…') : t('合并到 ') + review.base }}
           </button>
         </template>
       </footer>

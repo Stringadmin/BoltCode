@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from './i18n'
 import { computed } from 'vue'
 import { ChevronDown, Globe, Monitor, Terminal } from '@lucide/vue'
 import type { Approval } from './native'
@@ -23,11 +24,11 @@ const title = computed(() => {
 <template>
   <div class="approval">
     <div><strong><Globe v-if="browserAccess || approval.kind === 'browser' || approval.kind === 'browser_verify'" /><Monitor v-else-if="approval.kind === 'desktop'" /><Terminal v-else />
-      {{ title }}</strong><code>{{ approval.command }}</code>
-      <details v-if="approval.original" class="tool-output original-command"><summary>模型原命令<ChevronDown aria-hidden="true" /></summary><code>{{ approval.original }}</code></details></div>
+      {{ t(title) }}</strong><code>{{ t(approval.command) }}</code>
+      <details v-if="approval.original" class="tool-output original-command"><summary>{{ t('模型原命令') }}<ChevronDown aria-hidden="true" /></summary><code>{{ approval.original }}</code></details></div>
     <div class="actions">
-      <button class="action outline" type="button" @click="emit('answer', false)">拒绝</button>
-      <button class="action primary" type="button" @click="emit('answer', true)">{{ browserAccess ? '仅本轮允许' : '允许' }}</button>
+      <button class="action outline" type="button" @click="emit('answer', false)">{{ t('拒绝') }}</button>
+      <button class="action primary" type="button" @click="emit('answer', true)">{{ browserAccess ? t('仅本轮允许') : t('允许') }}</button>
     </div>
   </div>
 </template>

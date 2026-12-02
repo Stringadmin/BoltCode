@@ -1,0 +1,43 @@
+package command
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Stringadmin/BoltCode/internal/gitx"
+)
+
+func TestHistoricalRemoteAddAcceptance(t *testing.T) {
+	root := t.TempDir()
+	if out, err := exec.Command("git", "init", "-q", root).CombinedOutput(); err != nil {
+		t.Fatalf("fixture: %s %v", out, err)
+	}
+	if err := os.Mkdir(filepath.Join(root, ".boltcode"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	app := &App{Repo: &gitx.Repo{Root: root}}
+	for _, url := range []string{"https://example.test/u/r.git", "http://example.test/u/r", "git@example.test:u/r.git", "deploy@internal:/srv/r.git"} {
+		if err := app.RemoteAdd(url, "research"); err != nil {
+			t.Errorf("valid remote %q: %v", url, err)
+			continue
+		}
+		rc, err := app.LoadRemoteConfig()
+		actual, gitErr := app.Repo.Run("remote", "get-url", "research")
+		if err != nil || gitErr != nil || rc.URL != url || rc.Name != "research" || strings.TrimSpace(actual) != url {
+			t.Errorf("valid URL not saved in both stores: %q", url)
+		}
+	}
+	for _, url := range []string{"", "broken", "/local/path", "ssh://git@example.test/u/r.git", "https://example.test/", "git@:repo.git", "user@host:", "git user@host:r", "https://example.test/a b"} {
+		if err := app.RemoteAdd(url, "research"); err == nil {
+			t.Errorf("accepted invalid remote %q", url)
+		}
+		rc, err := app.LoadRemoteConfig()
+		actual, gitErr := app.Repo.Run("remote", "get-url", "research")
+		if err != nil || gitErr != nil || rc.URL != "deploy@internal:/srv/r.git" || strings.TrimSpace(actual) != rc.URL {
+			t.Errorf("invalid remote %q changed existing settings", url)
+		}
+	}
+}

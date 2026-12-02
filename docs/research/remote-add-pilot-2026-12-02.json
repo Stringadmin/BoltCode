@@ -1,0 +1,477 @@
+[
+  {
+    "arm": "unmodified",
+    "accepted": false,
+    "log": "historical_acceptance_test.go:35: accepted invalid remote \"\"\n    historical_acceptance_test.go:40: invalid remote \"\" changed existing settings\n    historical_acceptance_test.go:35: accepted invalid remote \"broken\"\n    historical_acceptance_test.go:40: invalid remote \"broken\" changed existing settings\n    historical_acceptance_test.go:35: accepted invalid remote \"/local/path\"\n    historical_acceptance_test.go:40: invalid remote \"/local/path\" changed existing settings\n    historical_acceptance_test.go:35: accepted invalid remote \"ssh://git@example.test/u/r.git\"\n    historical_acceptance_test.go:40: invalid remote \"ssh://git@example.test/u/r.git\" changed existing settings\n    historical_acceptance_test.go:35: accepted invalid remote \"https://example.test/\"\n    historical_acceptance_test.go:40: invalid remote \"https://example.test/\" changed existing settings\n    historical_acceptance_test.go:35: accepted invalid remote \"git@:repo.git\"\n    historical_acceptance_test.go:40: invalid remote \"git@:repo.git\" changed existing settings\n    historical_acceptance_test.go:35: accepted invalid remote \"user@host:\"\n    historical_acceptance_test.go:40: invalid remote \"user@host:\" changed existing settings\n    historical_acceptance_test.go:35: accepted invalid remote \"git user@host:r\"\n    historical_acceptance_test.go:40: invalid remote \"git user@host:r\" changed existing settings\n    historical_acceptance_test.go:35: accepted invalid remote \"https://example.test/a b\"\n    historical_acceptance_test.go:40: invalid remote \"https://example.test/a b\" changed existing settings\nInitialized boltcode in <pilot>\\block-1\\unmodified\\tmp\\TestSoloByDefault3579014454\\001 (base branch: master)\nInitialized boltcode in <pilot>\\block-1\\unmodified\\tmp\\TestTeamInitUpgradesMode859789939\\001 (base branch: master)\nInitialized boltcode in <pilot>\\block-1\\unmodified\\tmp\\TestTeamInitIdempotentFails2388269015\\001 (base branch: master)\nFAIL\nFAIL\tgithub.com/Stringadmin/BoltCode/internal/command\t3.727s\nFAIL\n"
+  },
+  {
+    "arm": "historical-fix",
+    "accepted": true,
+    "log": "ok  \tgithub.com/Stringadmin/BoltCode/internal/command\t3.038s\n"
+  },
+  {
+    "arm": "BoltCode",
+    "accepted": false,
+    "changed": [],
+    "goPatch": "",
+    "testChanged": false,
+    "exitCode": 1,
+    "capped": true,
+    "log": ")\n    historical_acceptance_test.go:35: accepted invalid remote \"\"\n    historical_acceptance_test.go:40: invalid remote \"\" changed existing settings\n    historical_acceptance_test.go:35: accepted invalid remote \"broken\"\n    historical_acceptance_test.go:40: invalid remote \"broken\" changed existing settings\n    historical_acceptance_test.go:35: accepted invalid remote \"/local/path\"\n    historical_acceptance_test.go:40: invalid remote \"/local/path\" changed existing settings\n    historical_acceptance_test.go:35: accepted invalid remote \"ssh://git@example.test/u/r.git\"\n    historical_acceptance_test.go:40: invalid remote \"ssh://git@example.test/u/r.git\" changed existing settings\n    historical_acceptance_test.go:35: accepted invalid remote \"https://example.test/\"\n    historical_acceptance_test.go:40: invalid remote \"https://example.test/\" changed existing settings\n    historical_acceptance_test.go:35: accepted invalid remote \"git@:repo.git\"\n    historical_acceptance_test.go:40: invalid remote \"git@:repo.git\" changed existing settings\n    historical_acceptance_test.go:35: accepted invalid remote \"user@host:\"\n    historical_acceptance_test.go:40: invalid remote \"user@host:\" changed existing settings\n    historical_acceptance_test.go:35: accepted invalid remote \"git user@host:r\"\n    historical_acceptance_test.go:40: invalid remote \"git user@host:r\" changed existing settings\n    historical_acceptance_test.go:35: accepted invalid remote \"https://example.test/a b\"\n    historical_acceptance_test.go:40: invalid remote \"https://example.test/a b\" changed existing settings\nInitialized boltcode in <pilot>\\block-1\\BoltCode\\tmp\\TestSoloByDefault603476703\\001 (base branch: master)\nInitialized boltcode in <pilot>\\block-1\\BoltCode\\tmp\\TestTeamInitUpgradesMode1148310610\\001 (base branch: master)\nInitialized boltcode in <pilot>\\block-1\\BoltCode\\tmp\\TestTeamInitIdempotentFails1109381930\\001 (base branch: master)\nFAIL\nFAIL\tgithub.com/Stringadmin/BoltCode/internal/command\t3.682s\nFAIL\n",
+    "driverError": "API error: API 400: <!DOCTYPE HTML>\n<html lang=\"en\">\n    <head>\n        <meta charset=\"utf-8\">\n        <style type=\"text/css\">\n            :root {\n                color-scheme: light dark;\n            }\n        </style>\n...\n",
+    "calls": [
+      {
+        "http": 200,
+        "input": 4065,
+        "output": 57
+      },
+      {
+        "http": 200,
+        "input": 5054,
+        "output": 37
+      },
+      {
+        "http": 200,
+        "input": 6713,
+        "output": 42
+      },
+      {
+        "http": 200,
+        "input": 8272,
+        "output": 41
+      },
+      {
+        "http": 200,
+        "input": 9242,
+        "output": 114
+      },
+      {
+        "http": 200,
+        "input": 10749,
+        "output": 37
+      },
+      {
+        "http": 200,
+        "input": 11862,
+        "output": 257
+      },
+      {
+        "http": 200,
+        "input": 12142,
+        "output": 565
+      },
+      {
+        "http": 200,
+        "input": 12777,
+        "output": 64
+      },
+      {
+        "http": 200,
+        "input": 13233,
+        "output": 120
+      },
+      {
+        "http": 200,
+        "input": 1976,
+        "output": 245
+      },
+      {
+        "http": 200,
+        "input": 4493,
+        "output": 49
+      },
+      {
+        "http": 200,
+        "input": 4668,
+        "output": 126
+      },
+      {
+        "http": 200,
+        "input": 4864,
+        "output": 49
+      },
+      {
+        "http": 200,
+        "input": 5122,
+        "output": 1325
+      },
+      {
+        "http": 200,
+        "input": 6465,
+        "output": 49
+      },
+      {
+        "http": 200,
+        "input": 7224,
+        "output": 126
+      },
+      {
+        "http": 200,
+        "input": 7420,
+        "output": 71
+      },
+      {
+        "http": 200,
+        "input": 7845,
+        "output": 63
+      },
+      {
+        "http": 200,
+        "input": 8237,
+        "output": 1001
+      },
+      {
+        "http": 200,
+        "input": 9308,
+        "output": 68
+      },
+      {
+        "http": 200,
+        "input": 9472,
+        "output": 69
+      },
+      {
+        "http": 200,
+        "input": 9616,
+        "output": 948
+      },
+      {
+        "http": 200,
+        "input": 10634,
+        "output": 66
+      }
+    ],
+    "tools": [
+      "list_files",
+      "read_file",
+      "read_file",
+      "read_file",
+      "read_file",
+      "read_file",
+      "todo_write",
+      "edit_file",
+      "read_file",
+      "edit_file",
+      "read_file",
+      "edit_file",
+      "read_file",
+      "multi_edit",
+      "read_file",
+      "edit_file",
+      "read_file",
+      "read_file",
+      "edit_file",
+      "run_command",
+      "read_file",
+      "edit_file",
+      "run_command"
+    ],
+    "answer": "Let me try to add the validation function by writing a new file with the complete content, but first let me check if there's a build issue by running a simple test:",
+    "toolTrace": [
+      {
+        "tool": "list_files",
+        "failed": false,
+        "detail": ".",
+        "outputTail": ""
+      },
+      {
+        "tool": "read_file",
+        "failed": false,
+        "detail": "handlers_remote.go",
+        "outputTail": ""
+      },
+      {
+        "tool": "read_file",
+        "failed": false,
+        "detail": "internal/command/remote.go",
+        "outputTail": ""
+      },
+      {
+        "tool": "read_file",
+        "failed": false,
+        "detail": "internal/command/remote_test.go",
+        "outputTail": ""
+      },
+      {
+        "tool": "read_file",
+        "failed": false,
+        "detail": "main.go",
+        "outputTail": ""
+      },
+      {
+        "tool": "read_file",
+        "failed": false,
+        "detail": "dispatch.go",
+        "outputTail": ""
+      },
+      {
+        "tool": "todo_write",
+        "failed": false,
+        "detail": "task list",
+        "outputTail": ""
+      },
+      {
+        "tool": "edit_file",
+        "failed": true,
+        "detail": "handlers_remote.go",
+        "outputTail": "old_string not found in handlers_remote.go"
+      },
+      {
+        "tool": "read_file",
+        "failed": false,
+        "detail": "handlers_remote.go",
+        "outputTail": ""
+      },
+      {
+        "tool": "edit_file",
+        "failed": true,
+        "detail": "handlers_remote.go",
+        "outputTail": "old_string not found in handlers_remote.go"
+      },
+      {
+        "tool": "read_file",
+        "failed": false,
+        "detail": "handlers_remote.go",
+        "outputTail": ""
+      },
+      {
+        "tool": "edit_file",
+        "failed": true,
+        "detail": "handlers_remote.go",
+        "outputTail": "old_string not found in handlers_remote.go"
+      },
+      {
+        "tool": "read_file",
+        "failed": false,
+        "detail": "handlers_remote.go",
+        "outputTail": ""
+      },
+      {
+        "tool": "multi_edit",
+        "failed": true,
+        "detail": "handlers_remote.go",
+        "outputTail": "edit 1: old_string not found in handlers_remote.go"
+      },
+      {
+        "tool": "read_file",
+        "failed": false,
+        "detail": "handlers_remote.go",
+        "outputTail": ""
+      },
+      {
+        "tool": "edit_file",
+        "failed": true,
+        "detail": "handlers_remote.go",
+        "outputTail": "old_string not found in handlers_remote.go"
+      },
+      {
+        "tool": "read_file",
+        "failed": false,
+        "detail": "handlers_remote.go",
+        "outputTail": ""
+      },
+      {
+        "tool": "read_file",
+        "failed": false,
+        "detail": "handlers_remote.go",
+        "outputTail": ""
+      },
+      {
+        "tool": "edit_file",
+        "failed": true,
+        "detail": "handlers_remote.go",
+        "outputTail": "old_string not found in handlers_remote.go"
+      },
+      {
+        "tool": "run_command",
+        "failed": true,
+        "detail": "wc -l handlers_remote.go",
+        "outputTail": "'wc' �����ڲ����ⲿ���Ҳ���ǿ����еĳ���\r\n���������ļ���\nexit: exit status 1"
+      },
+      {
+        "tool": "read_file",
+        "failed": false,
+        "detail": "handlers_remote.go",
+        "outputTail": ""
+      },
+      {
+        "tool": "edit_file",
+        "failed": true,
+        "detail": "handlers_remote.go",
+        "outputTail": "old_string not found in handlers_remote.go"
+      },
+      {
+        "tool": "run_command",
+        "failed": true,
+        "detail": "go build -o boltcode handlers_remote.go",
+        "outputTail": "# command-line-arguments\n.\\handlers_remote.go:38:16: undefined: popFlag\nexit: exit status 1"
+      }
+    ]
+  },
+  {
+    "arm": "OpenCode",
+    "accepted": false,
+    "changed": [],
+    "goPatch": "",
+    "testChanged": false,
+    "exitCode": 1,
+    "capped": true,
+    "log": ")\n    historical_acceptance_test.go:35: accepted invalid remote \"\"\n    historical_acceptance_test.go:40: invalid remote \"\" changed existing settings\n    historical_acceptance_test.go:35: accepted invalid remote \"broken\"\n    historical_acceptance_test.go:40: invalid remote \"broken\" changed existing settings\n    historical_acceptance_test.go:35: accepted invalid remote \"/local/path\"\n    historical_acceptance_test.go:40: invalid remote \"/local/path\" changed existing settings\n    historical_acceptance_test.go:35: accepted invalid remote \"ssh://git@example.test/u/r.git\"\n    historical_acceptance_test.go:40: invalid remote \"ssh://git@example.test/u/r.git\" changed existing settings\n    historical_acceptance_test.go:35: accepted invalid remote \"https://example.test/\"\n    historical_acceptance_test.go:40: invalid remote \"https://example.test/\" changed existing settings\n    historical_acceptance_test.go:35: accepted invalid remote \"git@:repo.git\"\n    historical_acceptance_test.go:40: invalid remote \"git@:repo.git\" changed existing settings\n    historical_acceptance_test.go:35: accepted invalid remote \"user@host:\"\n    historical_acceptance_test.go:40: invalid remote \"user@host:\" changed existing settings\n    historical_acceptance_test.go:35: accepted invalid remote \"git user@host:r\"\n    historical_acceptance_test.go:40: invalid remote \"git user@host:r\" changed existing settings\n    historical_acceptance_test.go:35: accepted invalid remote \"https://example.test/a b\"\n    historical_acceptance_test.go:40: invalid remote \"https://example.test/a b\" changed existing settings\nInitialized boltcode in <pilot>\\block-1\\OpenCode\\tmp\\TestSoloByDefault994105218\\001 (base branch: master)\nInitialized boltcode in <pilot>\\block-1\\OpenCode\\tmp\\TestTeamInitUpgradesMode3356290235\\001 (base branch: master)\nInitialized boltcode in <pilot>\\block-1\\OpenCode\\tmp\\TestTeamInitIdempotentFails4179118165\\001 (base branch: master)\nFAIL\nFAIL\tgithub.com/Stringadmin/BoltCode/internal/command\t3.497s\nFAIL\n",
+    "driverError": "",
+    "calls": [
+      {
+        "http": 200,
+        "input": 7474,
+        "output": 112
+      },
+      {
+        "http": 200,
+        "input": 3317,
+        "output": 63
+      },
+      {
+        "http": 200,
+        "input": 3397,
+        "output": 43
+      },
+      {
+        "http": 200,
+        "input": 3553,
+        "output": 34
+      },
+      {
+        "http": 200,
+        "input": 3604,
+        "output": 32
+      },
+      {
+        "http": 200,
+        "input": 3683,
+        "output": 40
+      },
+      {
+        "http": 200,
+        "input": 4034,
+        "output": 31
+      },
+      {
+        "http": 200,
+        "input": 7423,
+        "output": 75
+      },
+      {
+        "http": 200,
+        "input": 9968,
+        "output": 62
+      },
+      {
+        "http": 200,
+        "input": 12972,
+        "output": 69
+      },
+      {
+        "http": 200,
+        "input": 13889,
+        "output": 67
+      },
+      {
+        "http": 400,
+        "input": null,
+        "output": null
+      },
+      {
+        "http": 200,
+        "input": 3374,
+        "output": 458
+      },
+      {
+        "http": 200,
+        "input": 7994,
+        "output": 64
+      },
+      {
+        "http": 200,
+        "input": 10528,
+        "output": 54
+      },
+      {
+        "http": 200,
+        "input": 14061,
+        "output": 40
+      },
+      {
+        "http": 200,
+        "input": 14736,
+        "output": 516
+      },
+      {
+        "http": 200,
+        "input": 4230,
+        "output": 521
+      },
+      {
+        "http": 200,
+        "input": 5040,
+        "output": 86
+      },
+      {
+        "http": 200,
+        "input": 5486,
+        "output": 40
+      },
+      {
+        "http": 200,
+        "input": 9000,
+        "output": 572
+      },
+      {
+        "http": 200,
+        "input": 8210,
+        "output": 85
+      },
+      {
+        "http": 200,
+        "input": 11237,
+        "output": 68
+      },
+      {
+        "http": 200,
+        "input": 13775,
+        "output": 75
+      }
+    ],
+    "tools": [
+      "task",
+      "read",
+      "read",
+      "read"
+    ],
+    "answer": "Let me also check the test file to understand the current test cases and see what needs to be added:",
+    "toolTrace": [
+      {
+        "tool": "task",
+        "failed": false,
+        "detail": "",
+        "outputTail": " require bare-repo initialization) and self-hosted servers (which do), providing appropriate setup flows for each case. This is a crucial distinction for proper remote repository management.\n\nAll relevant files have been identified and analyzed. The implementation provides a robust system for handling remote repository registration with proper platform detection and appropriate setup workflows.\n</task_result>\n</task>"
+      },
+      {
+        "tool": "read",
+        "failed": false,
+        "detail": "",
+        "outputTail": ".\n216: func CopyIDHint(user, host string) string {\n217: \tpubPath := SSHKeyPath() + \".pub\"\n218: \tif runtime.GOOS == \"windows\" {\n219: \t\treturn fmt.Sprintf(\n220: \t\t\t\"type \\\"%s\\\" | ssh %s@%s \\\"mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys\\\"\",\n221: \t\t\tfilepath.ToSlash(pubPath), user, host)\n222: \t}\n223: \treturn fmt.Sprintf(\"ssh-copy-id -i %s %s@%s\", pubPath, user, host)\n224: }\n\n(End of file - total 224 lines)\n</content>"
+      },
+      {
+        "tool": "read",
+        "failed": false,
+        "detail": "",
+        "outputTail": "7: \tforce := false\n188: \tfor _, a := range args {\n189: \t\tif a == \"--force\" || a == \"-f\" {\n190: \t\t\tforce = true\n191: \t\t}\n192: \t}\n193: \treturn app.Push(force)\n194: }\n195: \n196: // runPull handles `boltcode pull`.\n197: func runPull(wd string, args []string) error {\n198: \tapp, err := command.Load(wd)\n199: \tif err != nil {\n200: \t\treturn err\n201: \t}\n202: \treturn app.Pull()\n203: }\n\n(End of file - total 203 lines)\n</content>"
+      },
+      {
+        "tool": "read",
+        "failed": false,
+        "detail": "",
+        "outputTail": "e},\n48: \t\t// Self-hosted: unknown host, or custom IP/path.\n49: \t\t{\"root@192.168.1.1:repo.git\", false},\n50: \t\t{\"deploy@myserver.com:/opt/repos/project.git\", false},\n51: \t\t{\"\", false},\n52: \t}\n53: \tfor _, tt := range tests {\n54: \t\tif got := IsHostedPlatform(tt.url); got != tt.want {\n55: \t\t\tt.Errorf(\"IsHostedPlatform(%q) = %v, want %v\", tt.url, got, tt.want)\n56: \t\t}\n57: \t}\n58: }\n\n(End of file - total 58 lines)\n</content>"
+      }
+    ]
+  }
+]

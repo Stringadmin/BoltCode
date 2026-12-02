@@ -2,9 +2,10 @@
 import { t } from './i18n'
 import { computed } from 'vue'
 import DOMPurify from 'dompurify'
-import { marked, type Token, type Tokens } from 'marked'
+import type { Token, Tokens } from 'marked'
 import CopyButton from './CopyButton.vue'
 import { highlightCode } from './codeHighlight'
+import { replyMarkdown } from './replyMarkdown'
 
 const props = defineProps<{ text: string }>()
 type Block = { kind: 'markdown'; html: string } | { kind: 'code'; language: string; text: string; highlighted: string }
@@ -14,15 +15,15 @@ const blocks = computed(() => {
   let prose: Token[] = []
   function appendProse() {
     if (!prose.length) return
-    const html = marked.parser(prose)
+    const html = replyMarkdown.parser(prose)
     if (html.trim()) output.push({ kind: 'markdown', html: DOMPurify.sanitize(html, {
       ALLOWED_TAGS: ['p', 'br', 'strong', 'em', 'del', 'blockquote', 'pre', 'code', 'ul', 'ol', 'li',
         'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'table', 'thead', 'tbody', 'tr', 'th', 'td'],
-      ALLOWED_ATTR: [],
+      ALLOWED_ATTR: ['start'],
     }) })
     prose = []
   }
-  for (const token of marked.lexer(props.text)) {
+  for (const token of replyMarkdown.lexer(props.text)) {
     if (token.type !== 'code') {
       prose.push(token)
       continue

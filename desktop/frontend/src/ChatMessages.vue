@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { t } from './i18n'
 import { computed } from 'vue'
-import { ListChecks, ChevronDown, CircleCheck, FileCode2, FileText, Files, FlaskConical, History, LoaderCircle, Paperclip, RotateCcw } from '@lucide/vue'
+import { ChevronDown, CircleCheck, FileCode2, FileText, Files, FlaskConical, History, LoaderCircle, Paperclip, RotateCcw } from '@lucide/vue'
 import CopyButton from './CopyButton.vue'
 import BrowserCheckCard from './BrowserCheckCard.vue'
 import MarkdownMessage from './MarkdownMessage.vue'
 import TurnActivity from './TurnActivity.vue'
+import TurnPlan from './TurnPlan.vue'
 import WorkspaceMemoryList from './WorkspaceMemoryList.vue'
 import type { BrowserCheck, Message, RepairTurnStatus } from './native'
 
@@ -85,12 +86,8 @@ const turns = computed(() => {
         </button>
       </div>
       <p v-if="turn.user?.recovered" class="turn-recovery">{{ t('上次运行意外中断，继续前会核对工作区。') }}</p>
-      <details v-if="turn.user?.plan?.length" class="turn-plan" :open="running && turn.latest">
-        <summary><ListChecks /> {{ t('任务计划') }} <span>{{ turn.user.plan.filter(item => item.status === 'completed').length }}/{{ turn.user.plan.length }}</span></summary>
-        <ul><li v-for="(item, i) in turn.user.plan" :key="i" :data-state="item.status">
-          <span>{{ item.status === 'completed' ? t('已完成') : item.status === 'in_progress' ? t('进行中') : t('待执行') }}</span>{{ item.content }}
-        </li></ul>
-      </details>
+      <TurnPlan v-if="turn.user?.plan?.length" :steps="turn.user.plan"
+        :running="running && turn.latest && turn.user.durationMs === undefined" />
       <TurnActivity v-if="turn.steps.length" :steps="turn.steps" :duration-ms="turn.user?.durationMs"
         :running="running && turn.latest && turn.user?.durationMs === undefined" />
       <div v-if="turn.reply" class="agent-message">

@@ -282,7 +282,7 @@ function loadQueue(entry: Chat) {
   const key = queueKey(appState.value.repository, entry.id)
   if (messageQueues.value[key]) return
   try {
-    const value: unknown = JSON.parse(readPreference(key))
+    const value: unknown = JSON.parse(readPreference(key) || '[]')
     if (!Array.isArray(value)) return
     messageQueues.value[key] = value.filter((item): item is QueuedMessage =>
       item && typeof item.id === 'string' && typeof item.text === 'string' && !!item.text.trim() &&
@@ -315,6 +315,10 @@ function rememberReferences(key = draftKey()) {
   writePreference('refs:' + key, references.value.length ? JSON.stringify(references.value) : '')
 }
 
+function rememberMode() {
+  writePreference('mode:' + draftKey(), mode.value)
+}
+
 function readAttachments(key: string): Attachment[] {
   try {
     const value: unknown = JSON.parse(readPreference('attachments:' + key))
@@ -336,7 +340,8 @@ async function addAttachments() {
     const size = existing.reduce((sum, item) => sum + item.size, 0)
     const picked = await native<Attachment[]>('PickAttachments', 4 - existing.length, 20 * 1024 * 1024 - size)
     if (picked?.length) {
-      const next = [...existing, ...picked]
+      const latest = key === draftKey() ? attachments.value : readAttachments(key)
+      const next = [...latest, ...picked]
       writePreference('attachments:' + key, JSON.stringify(next))
       if (key === draftKey()) attachments.value = next
     }
@@ -346,11 +351,11 @@ async function addAttachments() {
 
 async function removeAttachment(id: string) {
   const key = draftKey()
+  const next = attachments.value.filter(item => item.id !== id)
+  attachments.value = next
+  rememberAttachments(key)
   try {
     await native('DiscardAttachment', id)
-    const next = readAttachments(key).filter(item => item.id !== id)
-    writePreference('attachments:' + key, next.length ? JSON.stringify(next) : '')
-    if (key === draftKey()) attachments.value = next
   } catch (cause) { report(cause) }
 }
 
@@ -423,7 +428,10 @@ async function refresh() {
   if (changedRepository) archivedOpen.value = false
   appState.value = next
   initializing.value = false
-  for (const entry of next.chats) reconcileQueue(entry)
+  for (const entry of next.chats) {
+    loadQueue(entry)
+    reconcileQueue(entry)
+  }
   if (changedRepository || !next.chats.some((item) => item.id === selected.value)) {
     const remembered = readPreference('selected:' + next.repository)
     const target = next.chats.find((item) => item.id === remembered)?.id || activeChats.value[0]?.id || ''
@@ -452,7 +460,8 @@ function selectChat(id: string, restoreReading = true) {
   attachments.value = readAttachments(draftKey())
   fileMentions.value?.dismiss()
   modelPicker.value?.close()
-  mode.value = chat.value?.runMode || 'build'
+  const savedMode = readPreference('mode:' + draftKey())
+  mode.value = ['build', 'plan', 'ask'].includes(savedMode) ? savedMode : chat.value?.runMode || 'build'
   closeReview()
   if (id && browserRun.value === id) showAgentBrowser()
   if (!changingView) return
@@ -546,7 +555,7 @@ async function createChat() {
     if (!appState.value.repository) return
   }
   const latest = activeChats.value[0]
-  if (latest && !latest.messages?.length && latest.id !== running.value) {
+  if (latest && !latest.messages?.length && latest.id !== running.value && !messageQueues.value[queueKey(appState.value.repository, latest.id)]?.length) {
     selectChat(latest.id)
     return
   }
@@ -687,7 +696,7 @@ function enqueue(entry: Chat, item: QueuedMessage, oldDraft: string) {
   saveQueue(key, [...existing, item])
   clearMessageDraft(oldDraft)
   // A paused queue needs an explicit resume, including when a prior run failed.
-  if (!existing.length && !(currentRunning.value && stopped.value)) autoSendChat.value = entry.id
+  if (!existing.some(message => message.id !== dispatching.value) && !(currentRunning.value && stopped.value)) autoSendChat.value = entry.id
 }
 
 async function onMobileRequest(request: MobileRequest) {
@@ -715,7 +724,7 @@ async function onMobileRequest(request: MobileRequest) {
         if (!items.some(item => item.id === request.id) && !entry.messages?.some(item => item.queueId === request.id)) {
           if (items.length >= 30) throw new Error('待发送消息已满')
           saveQueue(key, [...items, { id: request.id, text: request.text, mode: entry.runMode || 'build', references: [] }])
-          if (!items.length && (!running.value || !stopped.value)) autoSendChat.value = entry.id
+          if (!items.some(item => item.id !== dispatching.value) && (!running.value || !stopped.value)) autoSendChat.value = entry.id
         }
       }
     }
@@ -739,14 +748,14 @@ function saveQueuedEdit() {
 }
 
 function retractQueued(item: QueuedMessage) {
-  if (item.id === dispatching.value) return
+  if (picking.value || item.id === dispatching.value) return
   if (prompt.value.trim() || references.value.length || attachments.value.length) {
     showToast('输入框已有草稿。可先处理草稿，或直接编辑排队消息。')
     return
   }
   if (editingQueued.value?.id === item.id) editingQueued.value = undefined
-  removeQueued(queueKey(), item.id)
   fillComposer(item)
+  removeQueued(queueKey(), item.id)
   void nextTick(() => editor.value?.focus())
 }
 
@@ -758,6 +767,7 @@ function fillComposer(item: QueuedMessage) {
   rememberDraft()
   rememberReferences()
   rememberAttachments()
+  rememberMode()
 }
 
 function resumeQueue() {
@@ -815,13 +825,22 @@ async function submit() {
       openSettings('models', !hasThread.value)
       return
     }
-    if (!chat.value) await createChat()
+    if (!chat.value) {
+      await createChat()
+      if (chat.value && !prompt.value.trim() && !references.value.length && !attachments.value.length) {
+        mode.value = item.mode
+        rememberMode()
+      }
+    }
     const entry = chat.value
     if (!entry || entry.merged || entry.archived) return
     if (queuedMessages.value.length) {
       enqueue(entry, item, oldDraft)
       return
     }
+    // Keep the first send recoverable until the native transcript commits it.
+    // dispatching hides this entry from the visible queue during a direct send.
+    saveQueue(queueKey(appState.value.repository, entry.id), [item])
     clearMessageDraft(oldDraft)
     void sendTurn(entry, item, true)
   } catch (cause) {
@@ -834,6 +853,7 @@ async function submit() {
 async function sendTurn(entry: Chat, request: TurnRequest, restoreDraftOnRejection = false) {
   const item = 'id' in request ? request : undefined
   const repository = appState.value.repository
+  const key = queueKey(repository, entry.id)
   localRun.value = entry.id
   dispatching.value = item?.id || ''
   stopped.value = false
@@ -850,9 +870,11 @@ async function sendTurn(entry: Chat, request: TurnRequest, restoreDraftOnRejecti
   phase.value = !item || entry.folderWorkspace || entry.branch ? phases.Thinking : '正在初始化工作区'
   let failure: unknown
   try {
-    if (item) await native('SendQueuedAttachments', entry.id, item.text, item.mode, item.references, item.id,
-      (item.attachments || []).map(attachment => attachment.id))
-    else await native('ResumeTask', entry.id, request.mode)
+    if (item) {
+      await native('SendQueuedAttachments', entry.id, item.text, item.mode, item.references, item.id,
+        (item.attachments || []).map(attachment => attachment.id))
+      removeQueued(key, item.id)
+    } else await native('ResumeTask', entry.id, request.mode)
   } catch (cause) {
     failure = cause
   }
@@ -861,16 +883,20 @@ async function sendTurn(entry: Chat, request: TurnRequest, restoreDraftOnRejecti
     const updated = appState.value.chats.find(chat => chat.id === entry.id)
     settleQueue(entry.id, updated?.runState, !!failure)
     if (failure && updated?.messages?.at(-1)?.role !== 'error') report(failure)
-    if (failure && item && restoreDraftOnRejection && !updated?.messages?.some(message => message.queueId === item.id)) {
-      if (selected.value === entry.id && !prompt.value.trim() && !references.value.length && !attachments.value.length) {
+    if (failure && item && restoreDraftOnRejection && messageQueues.value[key]?.some(message => message.id === item.id)) {
+      if (appState.value.repository === repository && selected.value === entry.id && !prompt.value.trim() && !references.value.length && !attachments.value.length) {
         fillComposer(item)
-      } else {
-        const key = queueKey(repository, entry.id)
-        saveQueue(key, [item, ...(messageQueues.value[key] || [])])
+        removeQueued(key, item.id)
       }
     }
   } catch (cause) {
     autoSendChat.value = ''
+    // If both the send and the state read failed, keep the persisted queue as
+    // the retry source. The native queue ID still deduplicates a committed turn.
+    if (failure && item && messageQueues.value[key]?.some(message => message.id === item.id)) {
+      const optimisticIndex = entry.messages?.findIndex(message => message.queueId === item.id) ?? -1
+      if (optimisticIndex >= 0) entry.messages?.splice(optimisticIndex, 1)
+    }
     report(failure || cause)
   } finally {
     dispatching.value = ''
@@ -1200,7 +1226,7 @@ function clearProjectDrafts(repository: string) {
   }
   try {
     const key = draftKey(repository, '')
-    const prefixes = ['boltcode:' + key, 'boltcode:refs:' + key, 'boltcode:attachments:' + key, 'boltcode:' + queuePrefix, 'boltcode:' + readingPrefix]
+    const prefixes = ['boltcode:' + key, 'boltcode:refs:' + key, 'boltcode:attachments:' + key, 'boltcode:mode:' + key, 'boltcode:' + queuePrefix, 'boltcode:' + readingPrefix]
     for (const key of Object.keys(localStorage)) {
       if (prefixes.some((prefix) => key.startsWith(prefix))) localStorage.removeItem(key)
     }
@@ -1230,6 +1256,7 @@ async function removeRecords() {
       writePreference(key, '')
       writePreference('refs:' + key, '')
       writePreference('attachments:' + key, '')
+      writePreference('mode:' + key, '')
       saveQueue(queueKey(appState.value.repository, target.id), [])
     } else {
       const deleteRecords = deleteProjectRecords.value
@@ -1470,7 +1497,7 @@ watchEffect(() => {
   if (!project) return
   const queues: Record<string, string[]> = {}
   for (const entry of appState.value.chats) {
-    const messages = messageQueues.value[queueKey(project, entry.id)]
+    const messages = messageQueues.value[queueKey(project, entry.id)]?.filter(item => item.id !== dispatching.value)
     if (messages?.length) queues[entry.id] = messages.map(item => item.text)
   }
   void mobileNative('UpdateQueues', project, queues).catch(() => {})
@@ -1691,7 +1718,7 @@ onUnmounted(() => {
                         <Files />{{ item.references.length + (item.attachments?.length || 0) }}</span>
                     </div>
                     <button class="quiet-icon" type="button" :aria-label="t('编辑排队消息')" :title="t('编辑排队消息')" @click="editQueued(item)"><PencilLine /></button>
-                    <button class="quiet-icon" type="button" :aria-label="t('退回输入框')" :title="t('退回输入框')" @click="retractQueued(item)"><CornerUpLeft /></button>
+                    <button class="quiet-icon" type="button" :aria-label="t('退回输入框')" :title="t('退回输入框')" :disabled="picking" @click="retractQueued(item)"><CornerUpLeft /></button>
                     <button class="quiet-icon" type="button" :aria-label="t('优先发送')" :title="running ? t('提到队首，当前轮结束后发送') : t('优先发送这条消息')"
                       :disabled="composerBlocked || !!editingQueued" @click="prioritizeQueued(item)"><ArrowUp /></button>
                   </template>
@@ -1722,7 +1749,7 @@ onUnmounted(() => {
                 @keyup.left="fileMentions?.update()" @keyup.right="fileMentions?.update()" @keydown="editorKey"></textarea>
               <div class="tools">
                 <div class="composer-controls">
-                  <label class="select-control mode"><Settings2 class="mode-icon" aria-hidden="true" /><select v-model="mode" class="menu-select" :aria-label="t('开发模式')">
+                  <label class="select-control mode"><Settings2 class="mode-icon" aria-hidden="true" /><select v-model="mode" class="menu-select" :aria-label="t('开发模式')" @change="rememberMode">
                     <option value="build">{{ t('构建') }}</option><option value="plan">{{ t('计划') }}</option><option value="ask">{{ t('问答') }}</option>
                   </select><ChevronDown class="select-chevron" aria-hidden="true" /></label>
                   <button class="mention-toggle" type="button" :aria-label="t('引用工作区文件')" :title="t('引用工作区文件 · @')"

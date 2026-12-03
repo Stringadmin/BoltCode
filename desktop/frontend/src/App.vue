@@ -4,12 +4,13 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch, watchEffect } f
 import {
   Archive, ArchiveRestore, ArrowDown, ArrowRight, ArrowUp, ArrowUpRight, AtSign, BrainCircuit, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Columns2,
   Check, CornerUpLeft, FileCode2, Files, FolderOpen, GitBranch, Globe, History, Info, ListOrdered, Monitor, PanelLeftClose, PanelLeftOpen, Paperclip, PencilLine, Play,
-  Plus, Settings2, Shield, ShieldAlert, Square, Terminal, Trash2, X,
+  Plus, Search, Settings2, Shield, ShieldAlert, Square, Terminal, Trash2, X,
 } from '@lucide/vue'
 import ApprovalNotice from './ApprovalNotice.vue'
 import BrowserPanel from './BrowserPanel.vue'
 import ChatListItem from './ChatListItem.vue'
 import ChatMessages from './ChatMessages.vue'
+import ChatSearch from './ChatSearch.vue'
 import DesktopToolsDialog from './DesktopToolsDialog.vue'
 import FileMentions from './FileMentions.vue'
 import ModelPicker from './ModelPicker.vue'
@@ -25,7 +26,7 @@ import WorkspaceMemoryList from './WorkspaceMemoryList.vue'
 import WorkspaceSetup from './WorkspaceSetup.vue'
 import { applyAppearance, normalizeAppearance, type Appearance } from './appearance'
 import { afterDialogExit } from './motion'
-import { browserNative, copyText, mobileNative, native, subscribe, subscribeMobile, subscribeUpdates, updateNative, type Approval, type Attachment, type Chat, type Message, type MobileRequest, type Repository, type State, type TurnEvent, type UpdateState, type WorkspaceMemory } from './native'
+import { browserNative, copyText, mobileNative, native, subscribe, subscribeMobile, subscribeUpdates, updateNative, type Approval, type Attachment, type Chat, type ChatSearchHit, type Message, type MobileRequest, type Repository, type State, type TurnEvent, type UpdateState, type WorkspaceMemory } from './native'
 
 const appState = ref<State>({
   repository: '', name: '', chats: [], running: '', checking: '', recent: [], archivedProjects: [], providers: [], models: [], modelChannels: [], fullAccess: false,
@@ -90,6 +91,9 @@ const modelPicker = ref<InstanceType<typeof ModelPicker>>()
 const undoDialog = ref<InstanceType<typeof UndoDialog>>()
 const repairDialog = ref<InstanceType<typeof RepairComparisonDialog>>()
 const settings = ref<InstanceType<typeof SettingsDialog>>()
+const chatSearch = ref<InstanceType<typeof ChatSearch>>()
+const located = ref<ChatSearchHit>()
+let locationRequest = 0
 const desktopTools = ref<InstanceType<typeof DesktopToolsDialog>>()
 const appearance = ref(loadAppearance())
 applyAppearance(appearance.value)
@@ -416,7 +420,9 @@ async function refresh() {
   if (!localRun.value || next.approval) approval.value = next.approval
 }
 
-function selectChat(id: string) {
+function selectChat(id: string, follow = true) {
+  locationRequest++
+  located.value = undefined
   closeThreadMenu()
   if (selected.value !== id) editingQueued.value = undefined
   selected.value = id
@@ -429,10 +435,62 @@ function selectChat(id: string) {
   fileMentions.value?.dismiss()
   modelPicker.value?.close()
   mode.value = chat.value?.runMode || 'build'
-  followLatest.value = true
+  followLatest.value = follow
   closeReview()
   if (id && browserRun.value === id) showAgentBrowser()
-  void nextTick(jumpLatest)
+  if (follow) void nextTick(() => { if (selected.value === id && followLatest.value) stickToLatest() })
+}
+
+function openChatSearch() {
+  if (!appState.value.repository || initializing.value || choosing.value || document.querySelector('dialog[open]')) return
+  closeThreadMenu()
+  if (projects.value) projects.value.open = false
+  closeWorkspaceMemory()
+  modelPicker.value?.close()
+  chatSearch.value?.open()
+}
+
+function chatSearchShortcut(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
+    !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return
+  if (!appState.value.repository || document.querySelector('dialog[open]')) return
+  event.preventDefault()
+  openChatSearch()
+}
+
+async function openSearchHit(hit: ChatSearchHit) {
+  if (!appState.value.chats.some(entry => entry.id === hit.chatId)) {
+    showToast('这条对话已不可用', 'info')
+    return
+  }
+  flushTurnRecords()
+  if (hit.kind === 'title' || selected.value !== hit.chatId) selectChat(hit.chatId, hit.kind === 'title')
+  closeReview(false)
+  closeBrowser(false)
+  if (hit.kind === 'title') return
+  pauseFollowing()
+  const project = appState.value.repository
+  const request = ++locationRequest
+  const current = () => request === locationRequest && selected.value === hit.chatId && appState.value.repository === project
+  const targetSelector = `[data-turn-index="${hit.turn}"] [data-search-kind="${hit.kind}"]`
+  await nextTick()
+  if (!current()) return
+  if (!scroll.value?.querySelector(targetSelector)) {
+    await refresh()
+    await nextTick()
+    if (!current()) return
+  }
+  const region = scroll.value
+  const target = region?.querySelector<HTMLElement>(targetSelector)
+  if (!region || !target) {
+    showToast('找不到这条消息，请重新搜索', 'info')
+    return
+  }
+  located.value = hit
+  target.focus({ preventScroll: true })
+  region.scrollTop += target.getBoundingClientRect().top - region.getBoundingClientRect().top - 20
+  lastScrollTop = region.scrollTop
+  lastScrollMax = region.scrollHeight - region.clientHeight
 }
 
 async function chooseRepository(path?: string) {
@@ -1284,6 +1342,7 @@ function scheduleLatestScroll() {
 }
 
 function jumpLatest() {
+  located.value = undefined
   followLatest.value = true
   stickToLatest()
 }
@@ -1360,6 +1419,7 @@ onMounted(async () => {
   reviewWidth.value = readPaneWidth('review-width')
   browserWidth.value = readPaneWidth('browser-width')
   window.addEventListener('resize', updateViewport)
+  window.addEventListener('keydown', chatSearchShortcut)
   void browserNative<boolean>('Available').then((available) => { browserAvailable.value = available }).catch(report)
   void subscribeUpdates(applyUpdate).then(async unsubscribe => {
     stopUpdateEvents = unsubscribe
@@ -1388,6 +1448,7 @@ onUnmounted(() => {
   resetStream()
   editorObserver?.disconnect()
   window.removeEventListener('resize', updateViewport)
+  window.removeEventListener('keydown', chatSearchShortcut)
 })
 </script>
 
@@ -1432,7 +1493,11 @@ onUnmounted(() => {
         <Plus /><span>{{ t('新对话') }}</span>
       </button>
       <nav class="threads" :aria-label="t('最近对话')">
-        <p v-if="activeChats.length" class="section-caption">{{ t('对话') }}</p>
+        <div v-if="activeChats.length || archivedChats.length" class="thread-heading">
+          <p class="section-caption">{{ t('对话') }}</p>
+          <button class="quiet-icon chat-search-trigger" type="button" :title="t('搜索对话 · Ctrl+K')" :aria-label="t('搜索对话')"
+            aria-haspopup="dialog" :disabled="initializing || choosing" @click="openChatSearch"><Search /></button>
+        </div>
         <ChatListItem v-for="item in activeChats" :key="item.id" :chat="item" :selected="item.id === selected"
           :running="item.id === running" :checking="item.id === appState.checking" @select="selectChat(item.id)" @menu="openThreadMenu($event, item)" />
         <details v-if="archivedChats.length" class="archived-threads" :open="archivedOpen" @toggle="archivedOpen = ($event.currentTarget as HTMLDetailsElement).open">
@@ -1501,6 +1566,7 @@ onUnmounted(() => {
                 <button class="action outline" type="button" @click="editor?.focus()"><ArrowRight /> {{ t('发送第一条消息') }}</button>
               </div>
               <ChatMessages v-else :key="chat?.id || ''" :chat-id="chat?.id || ''" :messages="chat?.messages || []" :running="currentRunning"
+                :located="located"
                 :streaming="currentRunning ? streaming : ''" :can-replay="!controlsBusy && !chat?.archived"
                 :repair-turns="chat?.repairTurns" :repair-running="appState.checking === chat?.id ? appState.repairTurn : ''" :read-only="!!chat?.archived"
                 :recovery-state="recoveryState" :can-resume="canContinue" :has-queue="waitingMessages.length > 0" :queue-editing="!!editingQueued"
@@ -1656,6 +1722,7 @@ onUnmounted(() => {
           :min-width="325" :remaining-width="browserOverlay ? 24 : 320" @resizing="browserResizing = $event" @save="savePaneWidth('browser-width', browserWidth)" />
       </div>
     </main>
+    <ChatSearch ref="chatSearch" :project="appState.repository" :name="appState.name" @select="openSearchHit($event).catch(report)" />
     <SettingsDialog ref="settings" :state="appState" :rules="projectRules" :appearance="appearance" :update="desktopUpdate" :update-blocked="controlsBusy"
       @saved="modelSaved()" @model-ready="modelSaved(true)" @access="toggleAccess" @archive="archiveProject" @appearance="saveAppearance" />
     <UndoDialog ref="undoDialog" @restored="undoRestored" />

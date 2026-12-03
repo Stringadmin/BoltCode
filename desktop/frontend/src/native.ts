@@ -56,6 +56,19 @@ export interface Chat {
   repairTurns?: Record<string, RepairTurnStatus>
 }
 
+export interface ChatSearchHit {
+  chatId: string
+  title: string
+  archived: boolean
+  turn: number
+  kind: 'title' | 'user' | 'reply'
+  before: string
+  match: string
+  after: string
+}
+
+export interface ChatSearchResult { hits: ChatSearchHit[]; limited: boolean }
+
 export interface Approval {
   id: string
   command: string

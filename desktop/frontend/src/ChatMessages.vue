@@ -9,12 +9,13 @@ import TurnActivity from './TurnActivity.vue'
 import TurnPlan from './TurnPlan.vue'
 import TurnRecovery from './TurnRecovery.vue'
 import WorkspaceMemoryList from './WorkspaceMemoryList.vue'
-import type { BrowserCheck, Message, RepairTurnStatus } from './native'
+import type { BrowserCheck, ChatSearchHit, Message, RepairTurnStatus } from './native'
 
 const props = defineProps<{
   chatId: string; messages: Message[]; running: boolean; streaming: string; canUndo: boolean; canReplay: boolean
   repairTurns?: Record<string, RepairTurnStatus>; repairRunning?: string; readOnly: boolean
   recoveryState?: 'failed' | 'interrupted'; canResume: boolean; hasQueue: boolean; queueEditing: boolean
+  located?: ChatSearchHit
 }>()
 const emit = defineEmits<{ undo: [turnId: string]; review: [event: MouseEvent]; repair: [turnId: string]; error: [cause: unknown]; resume: [sendQueue: boolean]; models: [] }>()
 
@@ -65,9 +66,10 @@ const turns = computed(() => {
 
 <template>
   <div class="message-stack">
-    <div v-for="turn in turns" :key="turn.key" class="message transcript-turn">
+    <div v-for="turn in turns" :key="turn.key" class="message transcript-turn" :data-turn-index="turn.key">
       <div v-if="turn.user && turn.showUserDetails" class="user-turn">
-        <div v-if="!turn.user.continuation" class="user-message">
+        <div v-if="!turn.user.continuation" class="user-message" data-search-kind="user" tabindex="-1"
+          :class="{ 'search-located': located?.turn === turn.key && located.kind === 'user' }">
           <p>{{ turn.user.text }}</p>
           <ul v-if="turn.user.references?.length" class="reference-chips" :aria-label="t('引用的文件')">
             <li v-for="path in turn.user.references" :key="path" :title="path"><FileCode2 /><span>{{ path }}</span></li>
@@ -93,7 +95,8 @@ const turns = computed(() => {
         :running="running && turn.latest && turn.user.durationMs === undefined" />
       <TurnActivity v-if="turn.steps.length" :steps="turn.steps" :duration-ms="turn.user?.durationMs"
         :running="running && turn.latest && turn.user?.durationMs === undefined" />
-      <div v-if="turn.reply" class="agent-message">
+      <div v-if="turn.reply" class="agent-message" data-search-kind="reply" tabindex="-1"
+        :class="{ 'search-located': located?.turn === turn.key && located.kind === 'reply' }">
         <header class="response-heading">
           <img class="agent-mark" src="/icon.png" alt=""><strong>BoltCode</strong>
           <div class="response-actions"><CopyButton :text="turn.reply" :label="t('复制回复')" /></div>

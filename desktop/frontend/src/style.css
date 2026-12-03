@@ -115,6 +115,10 @@ button:active:not(:disabled) { transform: translateY(1px); }
 .new-thread:hover { background: var(--tint); border-color: color-mix(in srgb, var(--active) 25%, var(--line)); }
 .new-thread span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .section-caption { padding: 4px 9px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.thread-heading { display: flex; align-items: center; justify-content: space-between; }
+.thread-heading .chat-search-trigger { width: 28px; height: 27px; }
+.chat-search-trigger svg { width: 15px; height: 15px; }
+.compact-sidebar .thread-heading { justify-content: center; }
 .threads { display: flex; flex-direction: column; gap: 3px; min-height: 0; overflow: auto; padding: 14px 9px 8px; }
 .thread {
   position: relative; display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center;
@@ -354,6 +358,7 @@ h1 { font-size: 16px; font-weight: 680; overflow: hidden; text-overflow: ellipsi
 .conversation, .dock > * { max-width: var(--content-width); margin-inline: auto; }
 .conversation { display: grid; align-content: start; gap: 18px; min-height: 100%; min-width: 0; }
 .conversation:has(.empty) { align-content: center; }
+.transcript-turn .search-located { outline: 2px solid color-mix(in srgb, var(--active) 74%, transparent); outline-offset: 3px; border-radius: 8px; }
 .empty { align-self: center; display: grid; justify-items: center; gap: 8px; padding-block: 14px 40px; text-align: center; }
 .empty-mark { display: grid; place-items: center; width: 49px; height: 49px; margin-bottom: 5px; color: var(--active); }
 .empty-mark:not(:has(img)) { background: var(--tint); border: 1px solid var(--line); border-radius: 12px; }

@@ -530,6 +530,19 @@ button.undo-trigger:hover { color: var(--active); background: var(--tint); }
   overflow: auto; max-height: 240px; margin: 3px 0 6px; padding: 8px 35px 8px 8px;
   background: var(--paper); border: 1px solid var(--line); border-radius: 6px; white-space: pre-wrap; font-size: var(--code-size);
 }
+.live-command { min-width: 0; margin-inline-start: var(--turn-inset); border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 12px; }
+.live-command > summary { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 10px; border-radius: inherit; cursor: pointer; list-style: none; }
+.live-command > summary::-webkit-details-marker { display: none; }
+.live-command > summary:hover { background: var(--tint); }
+.live-command > summary :is(span, svg) { flex: none; }
+.live-command > summary svg { width: 14px; height: 14px; color: var(--muted); }
+.live-command[open] > summary .activity-chevron { transform: rotate(180deg); }
+.live-command > summary code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.live-command-time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.live-command-output { border-top: 1px solid var(--line); }
+.live-command-output p, .live-command-output pre { margin: 0; padding: 8px 10px; }
+.live-command-output p { color: var(--muted); }
+.live-command-output pre { overflow: auto; overscroll-behavior: contain; max-height: 180px; font-size: var(--code-size); white-space: pre-wrap; overflow-wrap: anywhere; }
 .message-error { margin-inline-start: var(--turn-inset); overflow-wrap: anywhere; }
 .thinking { display: flex; align-items: center; gap: 8px; margin-inline-start: var(--turn-inset); color: var(--muted); font-size: 12px; }
 .thinking span:last-child { overflow-wrap: anywhere; }

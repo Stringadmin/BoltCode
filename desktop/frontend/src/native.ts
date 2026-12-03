@@ -269,8 +269,9 @@ export interface TurnEvent {
   background?: boolean
   queueId?: string
   chatId: string
+  toolId?: string
   kind: 'started' | 'finished' | 'phase' | 'text_delta' | 'text_reset' | 'text' | 'tool_started' | 'tool_finished' | 'confirm' | 'confirmed' |
-    'checks_started' | 'checks_finished' | 'preview_changed' | 'browser_started' | 'browser_check' | 'plan_updated'
+    'checks_started' | 'checks_finished' | 'preview_changed' | 'browser_started' | 'browser_check' | 'plan_updated' | 'command_output'
   browserCheck?: BrowserCheck
   text?: string
   detail?: string

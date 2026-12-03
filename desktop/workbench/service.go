@@ -138,6 +138,7 @@ type Event struct {
 	BrowserCheck    *BrowserCheck    `json:"browserCheck,omitempty"`
 	ChatID          string           `json:"chatId"`
 	Kind            string           `json:"kind"`
+	ToolID          string           `json:"toolId,omitempty"`
 	QueueID         string           `json:"queueId,omitempty"`
 	Text            string           `json:"text,omitempty"`
 	Detail          string           `json:"detail,omitempty"`
@@ -615,7 +616,7 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 	engine := &agent.Agent{
 		Mode: mode, Config: *config, TodoList: slices.Clone(resumePlan), RepoRoot: workdir, Intent: thread.Title,
 		MemoryFile:         s.conversationMemoryPath(id),
-		ExecEnv:            agent.ExecEnv{Workdir: workdir, AutoAllow: s.projectSettings().FullAccess, HideConsole: true},
+		ExecEnv:            agent.ExecEnv{Workdir: workdir, AutoAllow: s.projectSettings().FullAccess, HideConsole: true, StreamCommandOutput: true},
 		Messages:           slices.Clone(thread.History),
 		ProjectGuidance:    guidance,
 		TerminalFirst:      !continuation && len(attachments)+len(references) == 0 && explicitTerminalRequest(prompt),
@@ -862,7 +863,14 @@ func (s *Service) onAgentEvent(run *execution, event agent.Event, key string) {
 	case agent.EventTextReset:
 	case agent.EventPhase:
 		update.Text = event.Activity
+	case agent.EventCommandOutput:
+		update.ToolID = event.ToolID
+		update.Detail = redact(event.Detail, key)
+		update.Output = liveCommandOutput(event.Result, key)
+		elapsed := event.Duration.Milliseconds()
+		update.DurationMS = &elapsed
 	case agent.EventToolStarted, agent.EventToolFinished:
+		update.ToolID = event.ToolID
 		update.Text = event.ToolName
 		update.Detail = redact(event.Detail, key)
 		update.Failed = event.IsError
@@ -901,6 +909,19 @@ func toolOutput(raw string) string {
 		tail++
 	}
 	return output[:head] + "\n… 中间输出已省略 …\n" + output[tail:]
+}
+
+func liveCommandOutput(raw, key string) string {
+	output := redact(ansi.Strip(raw), key)
+	// The last write may end partway through a credential. Hold that suffix
+	// until the next snapshot determines whether it can be displayed.
+	for length := min(len(key)-1, len(output)); length > 0; length-- {
+		if strings.HasSuffix(output, key[:length]) {
+			output = output[:len(output)-length]
+			break
+		}
+	}
+	return toolOutput(output)
 }
 
 func (s *Service) publish(event Event) {

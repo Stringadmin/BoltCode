@@ -13,6 +13,7 @@ import ChatMessages from './ChatMessages.vue'
 import ChatSearch from './ChatSearch.vue'
 import DesktopToolsDialog from './DesktopToolsDialog.vue'
 import FileMentions from './FileMentions.vue'
+import LiveCommand from './LiveCommand.vue'
 import ModelPicker from './ModelPicker.vue'
 import MobileConnectionControl from './MobileConnectionControl.vue'
 import PreviewControl from './PreviewControl.vue'
@@ -63,6 +64,7 @@ const localRun = ref('')
 const phase = ref('')
 const toast = ref<{ text: string; kind: 'info' | 'success' | 'error' }>()
 const streaming = ref('')
+const liveCommand = ref<{ chatId: string; toolId?: string; command: string; output: string; startedAt: number }>()
 const approval = ref<Approval>()
 const browserPanel = ref<InstanceType<typeof BrowserPanel>>()
 const previewControl = ref<InstanceType<typeof PreviewControl>>()
@@ -165,6 +167,7 @@ const activeChats = computed(() => appState.value.chats.filter((item) => !item.a
 const archivedChats = computed(() => appState.value.chats.filter((item) => item.archived))
 const running = computed(() => localRun.value || appState.value.running)
 const currentRunning = computed(() => running.value !== '' && running.value === selected.value)
+const displayedCommand = computed(() => currentRunning.value && liveCommand.value?.chatId === selected.value ? liveCommand.value : undefined)
 const actionBusy = computed(() => initializing.value || updatingAccess.value || switchingModel.value || managing.value || preparing.value)
 const foregroundCheck = computed(() => !!appState.value.checking && !appState.value.backgroundChecking)
 const controlsBusy = computed(() => actionBusy.value || !!appState.value.checking || !!running.value)
@@ -874,6 +877,7 @@ async function sendTurn(entry: Chat, request: TurnRequest, restoreDraftOnRejecti
     localRun.value = ''
     phase.value = ''
     resetStream()
+    if (liveCommand.value?.chatId === entry.id) liveCommand.value = undefined
     approval.value = undefined
   }
 }
@@ -971,6 +975,7 @@ function onTurn(event: TurnEvent) {
       break
     case 'finished':
       if (browserRun.value === event.chatId) browserRun.value = ''
+      if (liveCommand.value?.chatId === event.chatId) liveCommand.value = undefined
       flushTurnRecords()
       if (localRun.value) appState.value.running = ''
       phase.value = ''
@@ -1019,7 +1024,18 @@ function onTurn(event: TurnEvent) {
     case 'tool_started':
       phase.value = event.detail || 'Agent 执行中'
       break
+    case 'command_output': {
+      const active = liveCommand.value
+      const startedAt = active?.chatId === event.chatId && active.toolId === event.toolId
+        ? active.startedAt : performance.now() - (event.durationMs ?? 0)
+      liveCommand.value = { chatId: event.chatId, toolId: event.toolId, command: event.detail || '', output: event.output || '', startedAt }
+      break
+    }
     case 'tool_finished':
+      if (liveCommand.value?.chatId === event.chatId && liveCommand.value.toolId === event.toolId) {
+        liveCommand.value = undefined
+        phase.value = phases.Thinking
+      }
       queueTurnRecord(entry, { role: 'tool', text: event.text || '', detail: event.detail, failed: event.failed, output: event.output })
       break
     case 'confirm':
@@ -1632,7 +1648,9 @@ onUnmounted(() => {
                 :recovery-state="recoveryState" :can-resume="canContinue" :has-queue="waitingMessages.length > 0" :queue-editing="!!editingQueued"
                 @repair="repairDialog?.show($event)" @resume="resume" @models="openSettings('models')"
                 :can-undo="!running && !appState.checking && !chat?.merged && !chat?.archived" @undo="previewUndo" @review="openReview" @error="report" />
-              <p v-if="currentRunning && phase && !streaming && !approval" class="thinking" role="status">
+              <LiveCommand v-if="displayedCommand" :key="displayedCommand.toolId" :command="displayedCommand.command"
+                :output="displayedCommand.output" :started-at="displayedCommand.startedAt" />
+              <p v-else-if="currentRunning && phase && !streaming && !approval" class="thinking" role="status">
                 <span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>{{ t(phase) }}</span>
               </p>
               <button v-if="chat?.branch && !currentRunning && !chat.merged && hasThread" class="change-card"

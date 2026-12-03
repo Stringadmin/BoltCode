@@ -184,7 +184,7 @@ func (a *Agent) execRunCommand(id, original string) ToolResult {
 			}
 		}
 	}
-	content, outcome := a.toolRunCommand(command, confirm)
+	content, outcome := a.toolRunCommand(id, command, confirm)
 	result.Content, result.IsError = content, outcome != "succeeded"
 	if result.effectiveCommand != "" {
 		if a.ConfirmShellCorrection != nil {
@@ -200,7 +200,7 @@ func (a *Agent) execRunCommand(id, original string) ToolResult {
 	return result
 }
 
-func (a *Agent) toolRunCommand(command string, confirm func(string) bool) (string, string) {
+func (a *Agent) toolRunCommand(id, command string, confirm func(string) bool) (string, string) {
 	// Safety: confirm before executing unless auto-allow is on. Destructive
 	// commands (rm -rf /, force-push to main, …) are ALWAYS confirmed, even
 	// under AutoAllow — a blanket "allow all" must not silently nuke the repo.
@@ -224,7 +224,19 @@ func (a *Agent) toolRunCommand(command string, confirm func(string) bool) (strin
 	// Scrub credentials from the child environment so an AI-run command can't
 	// exfiltrate the user's API keys. We keep the rest of the env (PATH, HOME,
 	// etc.) so legitimate build/test commands still work.
-	out, err := a.commandRunner().CombinedOutput(ctx, command, a.Workdir, CommandEnvironment(a.Config.APIKey))
+	env := CommandEnvironment(a.Config.APIKey)
+	runner := a.commandRunner()
+	var out []byte
+	var err error
+	if shell, ok := runner.(osCommandRunner); ok && a.StreamCommandOutput && a.EventFn != nil {
+		cmd := shellCommand(ctx, command, a.Workdir, env, shell.hideConsole)
+		subprocess.CancelCommandTree(cmd)
+		out, err = streamCommandOutput(cmd, a.Config.APIKey, func(output string, elapsed time.Duration) {
+			a.emit(Event{Kind: EventCommandOutput, ToolID: id, ToolName: "run_command", Detail: command, Result: output, Duration: elapsed})
+		})
+	} else {
+		out, err = runner.CombinedOutput(ctx, command, a.Workdir, env)
+	}
 	result := strings.TrimSpace(subprocess.CommandText(out))
 	if ctx.Err() == context.DeadlineExceeded {
 		return fmt.Sprintf("%s\nexit: command timed out after %s", result, commandTimeout), "failed"

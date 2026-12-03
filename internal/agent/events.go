@@ -11,14 +11,15 @@ import (
 type EventKind string
 
 const (
-	EventPhase        EventKind = "phase"
-	EventToolStarted  EventKind = "tool_started"
-	EventToolFinished EventKind = "tool_finished"
-	EventPlanUpdated  EventKind = "plan_updated"
-	EventError        EventKind = "error"
-	EventTextDelta    EventKind = "text_delta"
-	EventTextReset    EventKind = "text_reset"
-	EventText         EventKind = "text"
+	EventPhase         EventKind = "phase"
+	EventToolStarted   EventKind = "tool_started"
+	EventToolFinished  EventKind = "tool_finished"
+	EventCommandOutput EventKind = "command_output"
+	EventPlanUpdated   EventKind = "plan_updated"
+	EventError         EventKind = "error"
+	EventTextDelta     EventKind = "text_delta"
+	EventTextReset     EventKind = "text_reset"
+	EventText          EventKind = "text"
 )
 
 // Event describes one user-visible runtime transition.

@@ -26,9 +26,10 @@ type CommandRunner interface {
 // while later work (subpackage extraction) can take an ExecEnv value instead
 // of the whole Agent.
 type ExecEnv struct {
-	Workdir     string // the task worktree (or repo root in solo mode)
-	AutoAllow   bool   // session-level "allow all commands" flag
-	HideConsole bool   // desktop tools run without a separate console
+	Workdir             string // the task worktree (or repo root in solo mode)
+	AutoAllow           bool   // session-level "allow all commands" flag
+	HideConsole         bool   // desktop tools run without a separate console
+	StreamCommandOutput bool   // emit live shell state for the desktop conversation
 	// Set for desktop Build turns with a verified shell correction in this environment.
 	ConfirmShellCorrection func(original, command string) bool
 	ConfirmFn              func(cmd string) bool // ask user before running commands

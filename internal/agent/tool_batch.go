@@ -37,6 +37,18 @@ func canParallelizeToolCalls(calls []ToolCall) bool {
 	return true
 }
 
+func appendPendingResults(results []map[string]interface{}, calls []ToolCall, explanation string) []map[string]interface{} {
+	for _, call := range calls {
+		results = append(results, map[string]interface{}{
+			"type":        "tool_result",
+			"tool_use_id": call.ID,
+			"content":     explanation,
+			"is_error":    true,
+		})
+	}
+	return results
+}
+
 func (a *Agent) executeReadToolsParallel(calls []ToolCall) []toolExecution {
 	executions := make([]toolExecution, len(calls))
 	for index, call := range calls {

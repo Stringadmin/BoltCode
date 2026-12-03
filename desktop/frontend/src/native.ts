@@ -3,6 +3,7 @@ export type PlanStep = { content: string; status: string }
 export interface Message {
   plan?: PlanStep[]
   recovered?: boolean
+  pendingTools?: number
   role: 'user' | 'assistant' | 'tool' | 'error' | 'browser_check'
   text: string
   browserCheck?: BrowserCheck

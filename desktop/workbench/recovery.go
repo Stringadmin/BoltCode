@@ -13,21 +13,22 @@ import (
 )
 
 type turnJournal struct {
-	Index    int             `json:"index"`
-	History  []agent.Message `json:"history"`
-	Messages []Message       `json:"messages"`
-	Skipped  int             `json:"skipped,omitempty"`
+	Index        int             `json:"index"`
+	History      []agent.Message `json:"history"`
+	Messages     []Message       `json:"messages"`
+	Skipped      int             `json:"skipped,omitempty"`
+	PendingTools int             `json:"pendingTools,omitempty"`
 }
 
 func (s *Service) turnJournalPath(id string) string {
 	return filepath.Join(s.root, "running", id+".json")
 }
 
-func (s *Service) checkpointTurn(id string, index int, history []agent.Message, recorder *folderRecorder, turnID string) error {
+func (s *Service) checkpointTurn(id string, index int, history []agent.Message, recorder *folderRecorder, turnID string, pendingTools int) error {
 	if !idgen.Validate(id) {
 		return errors.New("对话编号无效")
 	}
-	journal := turnJournal{Index: index, History: history}
+	journal := turnJournal{Index: index, History: history, PendingTools: pendingTools}
 	if recorder != nil {
 		journal.Skipped = len(recorder.skipped)
 		if recorder.dirty {
@@ -69,6 +70,7 @@ func (s *Service) recoverTurn(chat *storedChat) {
 	raw, err := os.ReadFile(s.turnJournalPath(chat.ID))
 	if err == nil && json.Unmarshal(raw, &journal) == nil && journal.Index == index && len(journal.Messages) > 0 && len(journal.History) > 0 {
 		chat.History = journal.History
+		chat.Messages[index].PendingTools = journal.PendingTools
 		if len(journal.Messages) >= len(chat.Messages)-index {
 			chat.Messages[index].Plan = journal.Messages[0].Plan
 		}

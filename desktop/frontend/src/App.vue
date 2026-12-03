@@ -1238,12 +1238,14 @@ function jumpLatest() {
   stickToLatest()
 }
 
-function resume() {
+function resume(sendQueue: boolean) {
   if (!chat.value || !canContinue.value) return
+  if (sendQueue && (!waitingMessages.value.length || editingQueued.value)) return
   if (!appState.value.model.ready) {
     openSettings('models')
     return
   }
+  if (sendQueue) autoSendChat.value = chat.value.id
   void sendTurn(chat.value, { continuation: true, mode: chat.value.runMode || mode.value })
 }
 
@@ -1423,7 +1425,7 @@ onUnmounted(() => {
               <ChatMessages v-else :key="chat?.id || ''" :chat-id="chat?.id || ''" :messages="chat?.messages || []" :running="currentRunning"
                 :streaming="currentRunning ? streaming : ''" :can-replay="!controlsBusy && !chat?.archived"
                 :repair-turns="chat?.repairTurns" :repair-running="appState.checking === chat?.id ? appState.repairTurn : ''" :read-only="!!chat?.archived"
-                :recovery-state="recoveryState" :can-resume="canContinue"
+                :recovery-state="recoveryState" :can-resume="canContinue" :has-queue="waitingMessages.length > 0" :queue-editing="!!editingQueued"
                 @repair="repairDialog?.show($event)" @resume="resume" @models="openSettings('models')"
                 :can-undo="!running && !appState.checking && !chat?.merged && !chat?.archived" @undo="previewUndo" @review="openReview" @error="report" />
               <p v-if="currentRunning && phase && !streaming && !approval" class="thinking" role="status">
@@ -1446,7 +1448,8 @@ onUnmounted(() => {
             </button>
             <section v-if="waitingMessages.length && !chat?.archived && !chat?.merged" class="message-queue" :aria-label="t('待发送消息')">
               <div class="message-queue-heading">
-                <span aria-live="polite"><ListOrdered /> {{ t('待发送') }} <small>{{ waitingMessages.length }}</small></span>
+                <span aria-live="polite"><ListOrdered /> {{ t('待发送') }} <small>{{ waitingMessages.length }}</small>
+                  <span v-if="queuePaused" class="muted">{{ t('队列已暂停') }}</span></span>
                 <button v-if="queuePaused" type="button" class="action queue-resume" :disabled="!!running || composerBlocked || !!editingQueued"
                   @click="resumeQueue"><Play /> {{ t('继续发送') }}</button>
               </div>

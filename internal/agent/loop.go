@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -277,6 +278,7 @@ func (a *Agent) run(sessionCtx context.Context, inputFn func() string, turnPromp
 	if a.structuredTurn {
 		sessionErr = errors.New("agent reached its tool round limit")
 	}
+rounds:
 	for round := 0; round < 100; round++ {
 		if sessionCtx.Err() != nil {
 			break
@@ -296,7 +298,7 @@ func (a *Agent) run(sessionCtx context.Context, inputFn func() string, turnPromp
 			a.autoCompact(current)
 		}
 		if a.Checkpoint != nil {
-			if err := a.Checkpoint(a.Messages); err != nil {
+			if err := a.Checkpoint(a.Messages, 0); err != nil {
 				sessionErr = fmt.Errorf("保存任务恢复点失败：%w", err)
 				break
 			}
@@ -428,16 +430,21 @@ func (a *Agent) run(sessionCtx context.Context, inputFn func() string, turnPromp
 				results = append(results, toolResult)
 				hasError = hasError || isError
 				interrupted = a.consumeInterrupt()
+				remaining := toolCalls[index+1:]
 				if interrupted || sessionCtx.Err() != nil {
-					for _, skipped := range toolCalls[index+1:] {
-						results = append(results, map[string]interface{}{
-							"type":        "tool_result",
-							"tool_use_id": skipped.ID,
-							"content":     "skipped because the session was interrupted",
-							"is_error":    true,
-						})
-					}
+					results = appendPendingResults(results, remaining, "skipped because the session was interrupted")
 					break
+				}
+				if a.Checkpoint != nil && len(remaining) > 0 {
+					// Keep the saved copy protocol-complete without changing the live batch.
+					saved := appendPendingResults(slices.Clone(results), remaining, "No confirmed result was saved for this call. Check the workspace and any side effects before rerunning it.")
+					history := append(slices.Clone(a.Messages), Message{Role: "user", Content: saved})
+					if err := a.Checkpoint(history, len(remaining)); err != nil {
+						sessionErr = fmt.Errorf("保存任务恢复点失败：%w", err)
+						results = appendPendingResults(results, remaining, "skipped because the recovery checkpoint could not be saved")
+						a.Messages = append(a.Messages, Message{Role: "user", Content: results})
+						break rounds
+					}
 				}
 			}
 		}

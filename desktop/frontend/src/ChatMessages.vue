@@ -14,9 +14,9 @@ import type { BrowserCheck, Message, RepairTurnStatus } from './native'
 const props = defineProps<{
   chatId: string; messages: Message[]; running: boolean; streaming: string; canUndo: boolean; canReplay: boolean
   repairTurns?: Record<string, RepairTurnStatus>; repairRunning?: string; readOnly: boolean
-  recoveryState?: 'failed' | 'interrupted'; canResume: boolean
+  recoveryState?: 'failed' | 'interrupted'; canResume: boolean; hasQueue: boolean; queueEditing: boolean
 }>()
-const emit = defineEmits<{ undo: [turnId: string]; review: [event: MouseEvent]; repair: [turnId: string]; error: [cause: unknown]; resume: []; models: [] }>()
+const emit = defineEmits<{ undo: [turnId: string]; review: [event: MouseEvent]; repair: [turnId: string]; error: [cause: unknown]; resume: [sendQueue: boolean]; models: [] }>()
 
 function resultTitle(result: NonNullable<Message['turnResult']>) {
   if (result.status === 'failed') return '构建失败'
@@ -103,7 +103,8 @@ const turns = computed(() => {
         </div>
       </div>
       <TurnRecovery v-if="turn.latest && recoveryState" :state="recoveryState" :failure="turn.errors.at(-1)" :recovered="turn.user?.recovered"
-        :disabled="!canResume" @resume="emit('resume')" @models="emit('models')" />
+        :pending-tools="turn.user?.pendingTools" :has-queue="hasQueue" :queue-editing="queueEditing"
+        :disabled="!canResume" @resume="emit('resume', $event)" @models="emit('models')" />
       <template v-else>
         <p v-for="(error, errorIndex) in turn.errors" :key="errorIndex" class="failure message-error" role="status">{{ t(error.text) }}</p>
       </template>

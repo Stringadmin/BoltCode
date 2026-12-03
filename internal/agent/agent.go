@@ -55,8 +55,9 @@ type Agent struct {
 	DesktopTools    []DesktopTool
 	TurnMedia       []MediaPart
 	ObserveFileEdit func(paths []string) func()
-	// Checkpoint receives a complete provider conversation before each request.
-	Checkpoint func([]Message) error
+	// Checkpoint receives valid provider history and the number of unconfirmed
+	// tool results when saving progress partway through a serial batch.
+	Checkpoint func(history []Message, pendingTools int) error
 	// ProjectGuidance is repository text supplied by the desktop for this turn.
 	ProjectGuidance     string
 	skipRedundantMemory bool

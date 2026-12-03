@@ -25,6 +25,7 @@ import (
 type Message struct {
 	Recovery        *recoveryStep    `json:"recovery,omitempty"`
 	Recovered       bool             `json:"recovered,omitempty"`
+	PendingTools    int              `json:"pendingTools,omitempty"`
 	Plan            []agent.TodoItem `json:"plan,omitempty"`
 	BrowserCheck    *BrowserCheck    `json:"browserCheck,omitempty"`
 	Role            string           `json:"role"`
@@ -517,7 +518,7 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 			}
 			resumePlan = slices.Clone(item.Plan)
 			if item.Recovered {
-				modelPrompt += "\n软件上次意外退出。以下历史保留到最后一个完整批次。请先核对当前文件和正在执行的操作，再继续。"
+				modelPrompt += "\n软件上次意外退出。历史保留了最近一次已保存的工具结果。请先核对当前文件和结果未确认的操作，再继续。"
 				for _, original := range slices.Backward(thread.Messages) {
 					if original.Role == "user" && !original.Continuation {
 						modelPrompt += "\n原任务：" + original.Text
@@ -627,8 +628,8 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 	if engine.TerminalFirst {
 		engine.RequestedCmdlet = requestedCmdlet(prompt)
 	}
-	engine.Checkpoint = func(history []agent.Message) error {
-		return s.checkpointTurn(id, messageIndex, history, recorder, turnID)
+	engine.Checkpoint = func(history []agent.Message, pendingTools int) error {
+		return s.checkpointTurn(id, messageIndex, history, recorder, turnID, pendingTools)
 	}
 	engine.ConfirmFn = func(command string) bool { return s.confirm(ctx, run, command) }
 	if shellPreflight && mode == agent.ModeBuild {

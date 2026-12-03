@@ -1,6 +1,17 @@
 // English text for the desktop interface. The keys are the original Simplified Chinese messages.
 const english: Readonly<Record<string, string>> = {
   "界面语言": "Display language",
+  "手机连接": "Phone connection",
+  "让 Android 手机和电脑连到同一个局域网。": "Connect your Android phone and computer to the same local network.",
+  "手机配对二维码": "Phone pairing QR code",
+  "在 BoltCode 手机上扫码": "Scan from BoltCode on your phone",
+  "配对后，手机可以查看当前项目并操作对话。": "After pairing, your phone can view this project and interact with its chats.",
+  "复制配对码": "Copy pairing code",
+  "断开并撤销配对": "Disconnect and revoke pairing",
+  "局域网地址": "Local network address",
+  "未检测到可用的局域网 IPv4 地址。": "No local IPv4 address was found.",
+  "请先打开要连接的项目": "Open the project you want to connect first.",
+  "开启手机连接": "Enable phone connection",
   "开始使用 BoltCode": "Get started with BoltCode",
   "初次设置": "First-time setup",
   "添加 API 渠道，选择模型并测试连接。": "Add an API channel, choose a model, and test the connection.",

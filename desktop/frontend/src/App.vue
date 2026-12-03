@@ -24,7 +24,7 @@ import WorkspaceMemoryList from './WorkspaceMemoryList.vue'
 import WorkspaceSetup from './WorkspaceSetup.vue'
 import { applyAppearance, normalizeAppearance, type Appearance } from './appearance'
 import { afterDialogExit } from './motion'
-import { browserNative, copyText, native, subscribe, type Approval, type Attachment, type Chat, type Message, type Repository, type State, type TurnEvent, type WorkspaceMemory } from './native'
+import { browserNative, copyText, mobileNative, native, subscribe, subscribeMobile, type Approval, type Attachment, type Chat, type Message, type MobileRequest, type Repository, type State, type TurnEvent, type WorkspaceMemory } from './native'
 
 const appState = ref<State>({
   repository: '', name: '', chats: [], running: '', checking: '', recent: [], archivedProjects: [], providers: [], models: [], modelChannels: [], fullAccess: false,
@@ -397,6 +397,7 @@ async function refresh() {
   const next = await native<State>('State')
   if (version !== fetchVersion) return
   const changedRepository = next.repository !== appState.value.repository
+  if (changedRepository && appState.value.repository) void mobileNative('Stop').catch(report)
   if (next.agentBrowser) agentBrowserReady.value = true
   if (next.browserRun) browserRun.value = next.browserRun
   if (changedRepository) archivedOpen.value = false
@@ -587,6 +588,41 @@ function enqueue(entry: Chat, item: QueuedMessage, oldDraft: string) {
   clearMessageDraft(oldDraft)
   // A paused queue needs an explicit resume, including when a prior run failed.
   if (!existing.length && !(currentRunning.value && stopped.value)) autoSendChat.value = entry.id
+}
+
+async function onMobileRequest(request: MobileRequest) {
+  if (!await mobileNative<boolean>('Claim', request.id)) return
+  let message = ''
+  try {
+    const entry = appState.value.chats.find(item => item.id === request.chatId && !item.archived && !item.merged)
+    if (!entry) throw new Error('对话已不可用')
+    if (request.op === 'stop') {
+      if (running.value !== entry.id) throw new Error('任务已结束')
+      void stop()
+    } else {
+      if (actionBusy.value || foregroundCheck.value || choosing.value) throw new Error('桌面正在处理请求，请稍后重试')
+      if (!appState.value.model.ready) throw new Error('请先在桌面配置模型')
+      if (request.op === 'resume') {
+        if (running.value || (entry.runState !== 'failed' && entry.runState !== 'interrupted')) throw new Error('当前没有可继续的任务')
+        void sendTurn(entry, { continuation: true, mode: entry.runMode || 'build' })
+      } else {
+        if ((running.value && running.value !== entry.id) || (autoSendChat.value && autoSendChat.value !== entry.id)) {
+          throw new Error('另一条对话正在运行')
+        }
+        loadQueue(entry)
+        const key = queueKey(appState.value.repository, entry.id)
+        const items = messageQueues.value[key] || []
+        if (!items.some(item => item.id === request.id) && !entry.messages?.some(item => item.queueId === request.id)) {
+          if (items.length >= 30) throw new Error('待发送消息已满')
+          saveQueue(key, [...items, { id: request.id, text: request.text, mode: entry.runMode || 'build', references: [] }])
+          if (!items.length && (!running.value || !stopped.value)) autoSendChat.value = entry.id
+        }
+      }
+    }
+  } catch (cause) {
+    message = cause instanceof Error ? cause.message : String(cause)
+  }
+  await mobileNative('Complete', request.id, message)
 }
 
 function editQueued(item: QueuedMessage) {
@@ -1284,6 +1320,18 @@ watch(editor, (element) => {
 
 watch([() => chat.value?.messages?.length, () => waitingMessages.value.length, currentRunning, phase, streaming, approval], scheduleLatestScroll, { flush: 'post' })
 
+watchEffect(() => {
+  const project = appState.value.repository
+  if (!project) return
+  const queues: Record<string, string[]> = {}
+  for (const entry of appState.value.chats) {
+    const messages = messageQueues.value[queueKey(project, entry.id)]
+    if (messages?.length) queues[entry.id] = messages.map(item => item.text)
+  }
+  void mobileNative('UpdateQueues', project, queues).catch(() => {})
+}, { flush: 'post' })
+
+let stopMobileEvents: (() => void) | undefined
 onMounted(async () => {
   scrollObserver = new ResizeObserver(scheduleLatestScroll)
   if (scroll.value) scrollObserver.observe(scroll.value)
@@ -1295,6 +1343,7 @@ onMounted(async () => {
   void browserNative<boolean>('Available').then((available) => { browserAvailable.value = available }).catch(report)
   try {
     stopEvents = await subscribe(onTurn)
+    stopMobileEvents = await subscribeMobile(request => { void onMobileRequest(request).catch(report) })
     await refresh()
   } catch (cause) {
     report(cause)
@@ -1304,6 +1353,7 @@ onMounted(async () => {
 })
 onUnmounted(() => {
   stopEvents?.()
+  stopMobileEvents?.()
   clearTimeout(recordTimer)
   clearTimeout(scrollTimer)
   pendingRecords.clear()

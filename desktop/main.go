@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/Stringadmin/BoltCode/desktop/automation"
+	"github.com/Stringadmin/BoltCode/desktop/mobile"
 	"github.com/Stringadmin/BoltCode/desktop/workbench"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -55,12 +56,17 @@ func main() {
 		}
 		return path, err
 	}
+	var phone *mobile.Service
 	service, err := workbench.New(filepath.Join(config, "BoltCode", "desktop"), choose, func(event workbench.Event) {
+		if phone != nil {
+			phone.Observe(event)
+		}
 		app.Event.Emit("boltcode:turn", event)
 	})
 	if err != nil {
 		log.Fatal(err)
 	}
+	phone = mobile.New(service, func(request mobile.Request) { app.Event.Emit("boltcode:mobile", request) })
 	hostAssets, err := fs.Sub(desktopAssets, "automation/host/dist")
 	if err != nil {
 		log.Fatal(err)
@@ -89,7 +95,11 @@ func main() {
 	})
 	app.RegisterService(application.NewService(service))
 	app.RegisterService(application.NewService(browserDock))
-	app.OnShutdown(func() { workbench.Close(service) })
+	app.RegisterService(application.NewService(phone))
+	app.OnShutdown(func() {
+		phone.Stop()
+		workbench.Close(service)
+	})
 	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: "BoltCode",
 		Width: 1120, Height: 740, MinWidth: 640, MinHeight: 480,

@@ -272,7 +272,7 @@ export interface TurnEvent {
 
 interface Runtime {
   Call: { ByName(name: string, ...args: unknown[]): Promise<unknown> }
-  Events: { On(name: string, listener: (event: { data: TurnEvent }) => void): () => void }
+  Events: { On<T>(name: string, listener: (event: { data: T }) => void): () => void }
   Clipboard: { SetText(text: string): Promise<void> }
   Window: {
     Close(): Promise<void>
@@ -302,7 +302,20 @@ export async function browserNative<T>(method: string, ...args: unknown[]): Prom
 
 export async function subscribe(listener: (event: TurnEvent) => void) {
   const { Events } = await desktopRuntime()
-  return Events.On('boltcode:turn', ({ data }) => listener(data))
+  return Events.On<TurnEvent>('boltcode:turn', ({ data }) => listener(data))
+}
+
+export interface MobileRequest { id: string; op: 'send' | 'stop' | 'resume'; chatId: string; text: string }
+export interface MobileLink { code: string; host: string; qr: string }
+
+export async function mobileNative<T>(method: string, ...args: unknown[]): Promise<T> {
+  const { Call } = await desktopRuntime()
+  return Call.ByName('github.com/Stringadmin/BoltCode/desktop/mobile.Service.' + method, ...args) as Promise<T>
+}
+
+export async function subscribeMobile(listener: (event: MobileRequest) => void) {
+  const { Events } = await desktopRuntime()
+  return Events.On<MobileRequest>('boltcode:mobile', ({ data }) => listener(data))
 }
 
 export async function copyText(text: string) {

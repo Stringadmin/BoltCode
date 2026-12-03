@@ -1,5 +1,6 @@
 # Compiled binaries
 boltcode
+!android/app/src/main/java/com/stringadmin/boltcode/
 boltcode.exe
 *.exe
 *.out

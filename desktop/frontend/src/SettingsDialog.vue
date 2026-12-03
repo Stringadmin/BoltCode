@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { locale, setLocale, t } from './i18n'
 import { nextTick, ref } from 'vue'
-import { Cable, FolderOpen, Languages, Palette, Settings2, X } from '@lucide/vue'
+import { Cable, FolderOpen, Languages, Palette, Settings2, Smartphone, X } from '@lucide/vue'
 import AppearanceSettings from './AppearanceSettings.vue'
 import ModelSettings from './ModelSettings.vue'
+import MobileSettings from './MobileSettings.vue'
 import ProjectSettings from './ProjectSettings.vue'
 import type { Appearance } from './appearance'
 import { afterDialogExit } from './motion'
@@ -16,6 +17,7 @@ const tabs = [
   { id: 'project', label: '项目', icon: FolderOpen },
   { id: 'appearance', label: '外观', icon: Palette },
   { id: 'language', label: '语言', icon: Languages },
+  { id: 'mobile', label: '手机连接', icon: Smartphone },
 ] as const
 type Tab = typeof tabs[number]['id']
 const active = ref<Tab>('models')
@@ -65,6 +67,7 @@ defineExpose({ open })
           :guided="guided" @saved="emit('saved')" @ready="finishModelSetup" />
         <ProjectSettings v-else-if="active === 'project'" :state="state" :rules="rules" @saved="emit('saved')" @access="emit('access')" @archive="emit('archive', $event)" />
         <AppearanceSettings v-else-if="active === 'appearance'" :appearance="appearance" @change="emit('appearance', $event)" />
+        <MobileSettings v-else-if="active === 'mobile'" :has-project="!!state.repository" />
         <section v-else class="settings-page">
           <div class="settings-page-heading"><h2>{{ t('界面语言') }}</h2></div>
           <div class="settings-segmented" role="group" :aria-label="t('界面语言')">

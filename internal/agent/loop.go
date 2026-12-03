@@ -295,7 +295,9 @@ rounds:
 		window := a.ContextWindow()
 		if current := a.currentContextTokens(); shouldCompact(current, window) {
 			a.emitPhase("Compacting context")
+			compacting := time.Now()
 			a.autoCompact(current)
+			a.emit(Event{Kind: EventContextTimed, Duration: time.Since(compacting)})
 		}
 		if a.Checkpoint != nil {
 			if err := a.Checkpoint(a.Messages, 0); err != nil {
@@ -311,7 +313,10 @@ rounds:
 		}
 		a.emitPhase("Thinking")
 
+		requestStarted := time.Now()
+		a.emit(Event{Kind: EventModelStarted})
 		resp, usage, err := a.callAPI(system)
+		a.emit(Event{Kind: EventModelFinished, Duration: time.Since(requestStarted)})
 
 		if spin != nil {
 			spin.Stop()
@@ -407,6 +412,7 @@ rounds:
 		var results []map[string]interface{}
 		hasError := false
 		interrupted := false
+		batchStarted := time.Now()
 		if canParallelizeToolCalls(toolCalls) {
 			for _, execution := range a.executeReadToolsParallel(toolCalls) {
 				result, isError := a.finishToolExecution(execution)
@@ -443,11 +449,13 @@ rounds:
 						sessionErr = fmt.Errorf("保存任务恢复点失败：%w", err)
 						results = appendPendingResults(results, remaining, "skipped because the recovery checkpoint could not be saved")
 						a.Messages = append(a.Messages, Message{Role: "user", Content: results})
+						a.emit(Event{Kind: EventToolsTimed, Duration: time.Since(batchStarted)})
 						break rounds
 					}
 				}
 			}
 		}
+		a.emit(Event{Kind: EventToolsTimed, Duration: time.Since(batchStarted)})
 		a.Messages = append(a.Messages, Message{Role: "user", Content: results})
 		if sessionCtx.Err() != nil {
 			break

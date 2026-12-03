@@ -38,6 +38,7 @@ type Message struct {
 	Output          string           `json:"output,omitempty"`
 	Progress        bool             `json:"progress,omitempty"`
 	DurationMS      *int64           `json:"durationMs,omitempty"`
+	Timing          *TurnTiming      `json:"timing,omitempty"`
 	References      []string         `json:"references,omitempty"`
 	Attachments     []Attachment     `json:"attachments,omitempty"`
 	ProjectRules    []string         `json:"projectRules,omitempty"`
@@ -152,12 +153,14 @@ type Event struct {
 	CheckRunID      string           `json:"checkRunId,omitempty"`
 	RepairTurn      string           `json:"repairTurn,omitempty"`
 	DurationMS      *int64           `json:"durationMs,omitempty"`
+	Timing          *TurnTiming      `json:"timing,omitempty"`
 	Prompt          *Confirmation    `json:"prompt,omitempty"`
 	ProjectRules    []string         `json:"projectRules,omitempty"`
 	WorkspaceMemory *WorkspaceMemory `json:"workspaceMemory,omitempty"`
 }
 
 type execution struct {
+	timing                timingRecorder
 	workdir               string
 	commandEnv            []string
 	browserOutcomes       map[string]string
@@ -673,6 +676,7 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 	defer cancel()
 	defer close(run.done)
 
+	run.timing.preparation = time.Since(started)
 	s.publish(Event{ChatID: id, Kind: "started", QueueID: queueID, ProjectRules: ruleSources, WorkspaceMemory: memory})
 	runErr := engine.RunTurn(ctx, modelPrompt)
 	s.finishBrowser(run)
@@ -721,8 +725,11 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 	default:
 		thread.RunState = "done"
 	}
-	duration := time.Since(started).Milliseconds()
+	total := time.Since(started)
+	duration := total.Milliseconds()
+	timing := run.timing.result(total)
 	thread.Messages[messageIndex].DurationMS = &duration
+	thread.Messages[messageIndex].Timing = timing
 	if mode == agent.ModeBuild {
 		result.Status = thread.RunState
 		result.WebRequestErrors = run.browserErrors
@@ -757,7 +764,7 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 		_ = os.Remove(s.turnJournalPath(id))
 	}
 	s.mu.Unlock()
-	s.publish(Event{ChatID: id, Kind: "finished", DurationMS: &duration})
+	s.publish(Event{ChatID: id, Kind: "finished", DurationMS: &duration, Timing: timing})
 	if errors.Is(runErr, context.Canceled) {
 		return errors.Join(checkpointErr, saveErr)
 	}
@@ -844,8 +851,10 @@ func (s *Service) requestConfirmation(ctx context.Context, run *execution, promp
 	s.mu.Lock()
 	run.prompt, run.decision = prompt, decision
 	s.mu.Unlock()
+	started := time.Now()
 	s.publish(Event{ChatID: run.id, Kind: "confirm", Prompt: prompt})
 	defer func() {
+		run.timing.approval += time.Since(started)
 		s.mu.Lock()
 		run.prompt, run.decision = nil, nil
 		s.mu.Unlock()
@@ -860,6 +869,7 @@ func (s *Service) requestConfirmation(ctx context.Context, run *execution, promp
 }
 
 func (s *Service) onAgentEvent(run *execution, event agent.Event, key string) {
+	run.timing.observe(event)
 	update := Event{ChatID: run.id, Kind: string(event.Kind)}
 	if event.Kind == agent.EventToolStarted && event.ToolName == "browser_verify" {
 		run.browserResultRecorded = false
@@ -904,6 +914,10 @@ func (s *Service) onAgentEvent(run *execution, event agent.Event, key string) {
 		update.Text = event.ToolName
 		update.Detail = redact(event.Detail, key)
 		update.Failed = event.IsError
+		if event.Kind == agent.EventToolFinished {
+			elapsed := run.timing.toolDuration(event)
+			update.DurationMS = &elapsed
+		}
 		if event.Kind == agent.EventToolFinished && (event.IsError || event.ToolName == "run_command" || event.ToolName == "get_diagnostics") {
 			update.Output = toolOutput(redact(event.Result, key))
 		}
@@ -918,7 +932,8 @@ func (s *Service) onAgentEvent(run *execution, event agent.Event, key string) {
 		s.mu.Lock()
 		thread, _ := s.chat(run.id)
 		thread.Messages = append(thread.Messages, Message{
-			Recovery: update.Recovery, Role: role, Text: update.Text, Detail: update.Detail, Failed: update.Failed, Output: update.Output, Progress: update.Progress,
+			Recovery: update.Recovery, Role: role, Text: update.Text, Detail: update.Detail, Failed: update.Failed, Output: update.Output,
+			Progress: update.Progress, DurationMS: update.DurationMS,
 		})
 		s.mu.Unlock()
 	}

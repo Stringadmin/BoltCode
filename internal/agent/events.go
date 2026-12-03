@@ -12,8 +12,12 @@ type EventKind string
 
 const (
 	EventPhase         EventKind = "phase"
+	EventModelStarted  EventKind = "model_started"
+	EventModelFinished EventKind = "model_finished"
+	EventContextTimed  EventKind = "context_timed"
 	EventToolStarted   EventKind = "tool_started"
 	EventToolFinished  EventKind = "tool_finished"
+	EventToolsTimed    EventKind = "tools_timed"
 	EventCommandOutput EventKind = "command_output"
 	EventPlanUpdated   EventKind = "plan_updated"
 	EventError         EventKind = "error"

@@ -673,6 +673,21 @@ const english: Readonly<Record<string, string>> = {
   "本轮已纠错": "Corrected this turn",
   "本轮注入的工具经验": "Tool lessons provided this turn",
   "快速检查通过": "Quick check passed",
+  "不到 1 毫秒": "Under 1 ms",
+  "{0} 毫秒": "{0} ms",
+  "耗时分布": "Time breakdown",
+  "工作区准备": "Workspace setup",
+  "模型请求": "Model requests",
+  "工具阶段": "Tool work",
+  "等待授权": "Approval wait",
+  "上下文整理": "Context compaction",
+  "其他耗时": "Other time",
+  "模型请求 {0} 轮": "{0} model rounds",
+  "首字等待 {0}": "First text in {0}",
+  "从产生首段文字的模型请求开始计时。": "Measured from the start of the model request that produced the first text.",
+  "命令重复提交 {0} 次": "{0} repeated command submissions",
+  "按相同命令文本统计，也包含改动后重新验证。": "Counts matching command text, including checks repeated after edits.",
+  "最慢的工具步骤": "Slowest tool steps",
 }
 
 export default english

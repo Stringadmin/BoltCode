@@ -1010,7 +1010,10 @@ function onTurn(event: TurnEvent) {
       if (localRun.value) appState.value.running = ''
       phase.value = ''
       const completed = entry.messages?.findLast(item => item.role === 'user')
-      if (completed) completed.durationMs = event.durationMs
+      if (completed) {
+        completed.durationMs = event.durationMs
+        completed.timing = event.timing
+      }
       resetStream()
       approval.value = undefined
       if (!localRun.value) void settleReconnectedTurn(event.chatId)
@@ -1066,7 +1069,8 @@ function onTurn(event: TurnEvent) {
         liveCommand.value = undefined
         phase.value = phases.Thinking
       }
-      queueTurnRecord(entry, { role: 'tool', text: event.text || '', detail: event.detail, failed: event.failed, output: event.output, recovery: event.recovery })
+      queueTurnRecord(entry, { role: 'tool', text: event.text || '', detail: event.detail, failed: event.failed,
+        output: event.output, recovery: event.recovery, durationMs: event.durationMs })
       break
     case 'confirm':
       approval.value = event.prompt

@@ -4,9 +4,9 @@ import { computed, ref, watch } from 'vue'
 import { ChevronDown, CircleAlert, CircleCheck, CircleX, History, ListTree } from '@lucide/vue'
 import CopyButton from './CopyButton.vue'
 import MarkdownMessage from './MarkdownMessage.vue'
-import type { Message } from './native'
+import type { Message, TurnTiming } from './native'
 
-const props = defineProps<{ steps: Message[]; running: boolean; durationMs?: number }>()
+const props = defineProps<{ steps: Message[]; running: boolean; durationMs?: number; timing?: TurnTiming }>()
 const rendered = ref(props.running)
 const expandedOutputs = ref(new Set<number>())
 watch(() => props.running, (running) => { if (running) rendered.value = true })
@@ -26,13 +26,43 @@ const toolSummary = computed(() => {
   const shell = shellCalls ? t('终端成功 {0}/{1}', shellSucceeded, shellCalls) : t('未调用终端')
   return reads ? t('读取 {0} 次 · {1}', reads, shell) : shell
 })
-const elapsed = computed(() => {
-  if (props.durationMs === undefined) return ''
-  if (props.durationMs < 1000) return t('不到 1 秒')
-  const seconds = Math.floor(props.durationMs / 1000)
+function formatTime(ms: number, compact = false) {
+  if (compact && ms < 1000) return t('不到 1 秒')
+  if (ms === 0) return t('不到 1 毫秒')
+  if (ms < 1000) return t('{0} 毫秒', ms)
+  if (!compact && ms < 60_000) return t('{0} 秒', (ms / 1000).toFixed(1))
+  const seconds = Math.floor(ms / 1000)
   const hours = Math.floor(seconds / 3600)
   const minutes = Math.floor(seconds / 60) % 60
   return [hours && t('{0} 小时', hours), minutes && t('{0} 分钟', minutes), t('{0} 秒', seconds % 60)].filter(Boolean).join(' ')
+}
+
+const timingRows = computed(() => {
+  const timing = props.timing
+  if (!timing) return []
+  return [
+    { id: 'preparation', label: '工作区准备', ms: timing.preparationMs },
+    { id: 'model', label: '模型请求', ms: timing.modelMs },
+    { id: 'tools', label: '工具阶段', ms: timing.toolsMs },
+    { id: 'approval', label: '等待授权', ms: timing.approvalMs || 0 },
+    { id: 'context', label: '上下文整理', ms: timing.contextMs || 0 },
+    { id: 'other', label: '其他耗时', ms: timing.otherMs || 0 },
+  ].filter(row => row.ms > 0 || row.id === 'preparation' || row.id === 'model' && timing.modelRounds > 0)
+})
+
+const slowTools = computed(() => props.steps.flatMap((step, index) =>
+  step.role === 'tool' && (step.durationMs ?? 0) >= 100 ? [{ step, index, ms: step.durationMs! }] : [])
+  .sort((left, right) => right.ms - left.ms).slice(0, 3))
+
+const repeatedCommands = computed(() => {
+  const distinct = new Set<string>()
+  let repeats = 0
+  for (const step of props.steps) {
+    if (step.role !== 'tool' || step.text !== 'run_command' || !step.detail) continue
+    if (distinct.has(step.detail)) repeats++
+    distinct.add(step.detail)
+  }
+  return repeats
 })
 
 const activityNames: Record<string, string> = {
@@ -63,17 +93,43 @@ function showOutput(event: Event, index: number) {
       <ListTree aria-hidden="true" />
       <span class="process-label">{{ t('执行过程') }}</span>
       <span v-if="toolSummary" class="process-evidence" :title="toolSummary + '\n' + t('按本轮工具记录统计，终端调用含命令和诊断')">{{ toolSummary }}</span>
-      <span v-if="elapsed" class="process-elapsed">{{ t('用时') }} {{ elapsed }}</span>
+      <span v-if="durationMs !== undefined" class="process-elapsed">{{ t('用时') }} {{ formatTime(durationMs, true) }}</span>
       <CircleAlert v-if="failed" class="failure" :aria-label="t('有步骤失败')" />
       <ChevronDown class="activity-chevron" aria-hidden="true" />
     </summary>
-    <ol v-if="rendered" class="process-steps">
+    <section v-if="rendered && timing" class="turn-timing" :aria-label="t('耗时分布')">
+      <div class="timing-track" aria-hidden="true">
+        <i v-for="row in timingRows.filter(item => item.ms > 0)" :key="row.id" :data-phase="row.id" :style="{ flexGrow: row.ms }"></i>
+      </div>
+      <dl class="timing-breakdown">
+        <div v-for="row in timingRows" :key="row.id" :data-phase="row.id">
+          <dt>{{ t(row.label) }}</dt><dd>{{ formatTime(row.ms) }}</dd>
+        </div>
+      </dl>
+      <p v-if="timing.modelRounds || repeatedCommands" class="timing-notes">
+        <span v-if="timing.modelRounds">{{ t('模型请求 {0} 轮', timing.modelRounds) }}</span>
+        <span v-if="timing.firstTextMs !== undefined" :title="t('从产生首段文字的模型请求开始计时。')">{{ t('首字等待 {0}', formatTime(timing.firstTextMs)) }}</span>
+        <span v-if="repeatedCommands" :title="t('按相同命令文本统计，也包含改动后重新验证。')">{{ t('命令重复提交 {0} 次', repeatedCommands) }}</span>
+      </p>
+      <div v-if="slowTools.length" class="timing-slowest">
+        <strong>{{ t('最慢的工具步骤') }}</strong>
+        <ol>
+          <li v-for="item in slowTools" :key="item.index">
+            <span>{{ t(activityNames[item.step.text] || item.step.text) }}</span>
+            <code v-if="item.step.detail" :title="item.step.detail">{{ item.step.detail }}</code>
+            <span>{{ formatTime(item.ms) }}</span>
+          </li>
+        </ol>
+      </div>
+    </section>
+    <ol v-if="rendered && steps.length" class="process-steps">
       <li v-for="(step, index) in steps" :key="index" v-memo="[step, expandedOutputs.has(index), locale]">
         <div v-if="step.role === 'assistant'" class="process-note"><MarkdownMessage :text="step.text" /></div>
         <div v-else class="process-tool">
           <CircleX v-if="step.failed" class="failure" :aria-label="t('失败')" />
           <CircleCheck v-else class="success" :aria-label="t('成功')" />
           <span>{{ t(activityNames[step.text] || step.text) }}</span>
+          <span v-if="step.durationMs !== undefined" class="tool-step-duration">{{ formatTime(step.durationMs) }}</span>
           <span v-if="step.recovery?.outcome" class="turn-rules"><History /> {{ t(step.recovery.outcome === 'succeeded' ? '工具经验已应用' : '已匹配工具经验') }}</span>
           <span v-else-if="step.recovery?.from" class="turn-rules"><History /> {{ t('本轮已纠错') }}</span>
           <code v-if="step.detail">{{ step.detail }}</code>

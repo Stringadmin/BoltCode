@@ -6,6 +6,17 @@ interface ToolRecovery {
   outcome?: 'succeeded' | 'failed' | 'denied' | 'interrupted'
 }
 
+export interface TurnTiming {
+  preparationMs: number
+  modelMs: number
+  firstTextMs?: number
+  modelRounds: number
+  toolsMs: number
+  approvalMs?: number
+  contextMs?: number
+  otherMs?: number
+}
+
 export interface Message {
   recovery?: ToolRecovery
   plan?: PlanStep[]
@@ -22,6 +33,7 @@ export interface Message {
   output?: string
   progress?: boolean
   durationMs?: number
+  timing?: TurnTiming
   references?: string[]
   attachments?: Attachment[]
   projectRules?: string[]
@@ -289,6 +301,7 @@ export interface TurnEvent {
   output?: string
   progress?: boolean
   durationMs?: number
+  timing?: TurnTiming
   prompt?: Approval
   projectRules?: string[]
   workspaceMemory?: WorkspaceMemory

@@ -59,7 +59,7 @@ const turns = computed(() => {
     const showUserDetails = user && (!user.continuation || user.projectRules?.length || user.workspaceMemory || user.undone || showUndo)
     return { key, user, result: user?.turnResult, repair, verifying, steps, reply: replies.join('\n\n'), errors, browserChecks, showUndo, showUserDetails, latest: index === history.length - 1 }
   }).filter(turn => !turn.user?.continuation || turn.showUserDetails || turn.result || turn.repair || turn.user?.plan?.length || turn.user?.recovered ||
-    turn.steps.length || turn.reply || turn.errors.length || turn.browserChecks.length || (turn.latest && props.recoveryState))
+    turn.steps.length || turn.user?.timing || turn.reply || turn.errors.length || turn.browserChecks.length || (turn.latest && props.recoveryState))
 })
 
 </script>
@@ -93,7 +93,7 @@ const turns = computed(() => {
       <p v-if="turn.user?.recovered && !(turn.latest && recoveryState)" class="turn-recovery">{{ t('上次运行意外中断，继续前会核对工作区。') }}</p>
       <TurnPlan v-if="turn.user?.plan?.length" :steps="turn.user.plan"
         :running="running && turn.latest && turn.user.durationMs === undefined" />
-      <TurnActivity v-if="turn.steps.length" :steps="turn.steps" :duration-ms="turn.user?.durationMs"
+      <TurnActivity v-if="turn.steps.length || turn.user?.timing" :steps="turn.steps" :duration-ms="turn.user?.durationMs" :timing="turn.user?.timing"
         :running="running && turn.latest && turn.user?.durationMs === undefined" />
       <div v-if="turn.reply" class="agent-message" data-search-kind="reply" tabindex="-1"
         :class="{ 'search-located': located?.turn === turn.key && located.kind === 'reply' }">

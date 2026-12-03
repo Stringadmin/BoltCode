@@ -24,7 +24,7 @@ try {
     $env:GOTOOLCHAIN = 'go1.26.10+auto'
     go run github.com/tc-hib/go-winres@v0.3.3 make --in winres.json --arch amd64 --out boltcode
     New-Item -ItemType Directory -Path (Split-Path -Parent $outputPath) -Force | Out-Null
-    go build -tags production -trimpath -ldflags '-H windowsgui -s -w' -o $outputPath .
+    go build -tags production -trimpath -ldflags "-H windowsgui -s -w -X main.appVersion=$Version" -o $outputPath .
 } finally {
     $env:GOTOOLCHAIN = $previousToolchain
     $env:VITE_BOLTCODE_VERSION = $previousVersion

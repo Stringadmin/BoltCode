@@ -15,6 +15,12 @@ Windows 桌面版使用 Wails、Vue 和现有的 BoltCode Go Agent。源码沿�
 
 构建安装包和便携 ZIP 可运行 `pwsh -File desktop/package-windows.ps1 -NsisPath <makensis.exe>`。产物及 SHA-256 校验文件保存在 `desktop/dist/windows/<版本>`。安装包会检查 WebView2 Runtime，并在缺少时提供微软下载入口。
 
+## 检查与安装更新
+
+在「设置 → 版本与更新」查看当前版本、检查更新，或关闭自动检查和下载。版本信息与 SHA-256 取自 BoltCode 的 GitHub Releases。GitHub API 不可用时，会尝试 GitHub 的发行订阅与发布附件中的校验文件。正式版跟踪正式发布，预发布版也会检查预发布。下载可选择 GitHub 直连或国内加速。加速线路通过 GHFast 传输发布包，下载失败或校验不符时自动尝试 GitHub 直连。
+
+更新仍会等你点击「重启并更新」。BoltCode 会先检查任务与验证状态，再替换当前的可执行文件并重新启动。已有的安装目录和用户数据继续使用。发布时上传脚本生成的 `BoltCode-<版本>-win-x64.zip`，并以匹配的版本号创建 Release 标签。
+
 ## 使用
 
 桌面预览支持通过局域网连接 Android 伴侣端。在「设置 → 手机连接」开启后，用手机扫码即可查看同一项目的对话、发送排队消息和确认终端命令。标题栏的手机图标显示连接状态，可在任务运行期间撤销配对。[Android 预览与构建说明](../android/README.md)

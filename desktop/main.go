@@ -9,6 +9,7 @@ import (
 
 	"github.com/Stringadmin/BoltCode/desktop/automation"
 	"github.com/Stringadmin/BoltCode/desktop/mobile"
+	"github.com/Stringadmin/BoltCode/desktop/updates"
 	"github.com/Stringadmin/BoltCode/desktop/workbench"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -18,6 +19,9 @@ var frontend embed.FS
 
 //go:embed automation/host/dist/BoltCode.Automation.exe automation/host/dist/BoltCode.Automation.exe.config automation/host/dist/Microsoft.Web.WebView2.Core.dll automation/host/dist/Microsoft.Web.WebView2.WinForms.dll automation/host/dist/WebView2Loader.dll
 var desktopAssets embed.FS
+
+// Set by build.ps1. Local builds without a release version cannot self-update.
+var appVersion string
 
 func main() {
 	assets, err := fs.Sub(frontend, "frontend/dist")
@@ -68,6 +72,9 @@ func main() {
 	}
 	phone = mobile.New(service, func(request mobile.Request) { app.Event.Emit("boltcode:mobile", request) },
 		func() { app.Event.Emit("boltcode:mobile-link") })
+	updateService := updates.New(filepath.Join(config, "BoltCode", "desktop", "updates"), appVersion, app.Updater,
+		func() (func(), error) { return workbench.ReserveUpdate(service) },
+		func(state updates.State) { app.Event.Emit("boltcode:update", state) })
 	hostAssets, err := fs.Sub(desktopAssets, "automation/host/dist")
 	if err != nil {
 		log.Fatal(err)
@@ -97,7 +104,9 @@ func main() {
 	app.RegisterService(application.NewService(service))
 	app.RegisterService(application.NewService(browserDock))
 	app.RegisterService(application.NewService(phone))
+	app.RegisterService(application.NewService(updateService))
 	app.OnShutdown(func() {
+		updates.Close(updateService)
 		phone.Stop()
 		workbench.Close(service)
 	})
@@ -108,6 +117,7 @@ func main() {
 		Windows:          application.WindowsWindow{NonClientRegionSupport: true},
 		BackgroundColour: application.NewRGB(250, 251, 252),
 	})
+	updates.Start(updateService)
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}

@@ -274,6 +274,7 @@ interface Runtime {
   Call: { ByName(name: string, ...args: unknown[]): Promise<unknown> }
   Events: { On<T>(name: string, listener: (event: { data: T }) => void): () => void }
   Clipboard: { SetText(text: string): Promise<void> }
+  Browser: { OpenURL(url: string): Promise<void> }
   Window: {
     Close(): Promise<void>
     Minimise(): Promise<void>
@@ -322,6 +323,23 @@ export async function subscribeMobile(listener: (event: MobileRequest) => void) 
 export async function subscribeMobileLink(listener: () => void) {
   const { Events } = await desktopRuntime()
   return Events.On('boltcode:mobile-link', listener)
+}
+
+export interface UpdatePreferences { automatic: boolean; source: 'github' | 'china' }
+export interface UpdateState {
+  revision: number; current: string; stage: 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'ready' | 'installing' | 'error'
+  latest?: string; releaseUrl: string; lastChecked?: string; error?: string; written?: number; total?: number; route?: 'github' | 'china' | 'cache'
+  supported: boolean; preview: boolean; preferences: UpdatePreferences
+}
+
+export async function updateNative<T>(method: string, ...args: unknown[]): Promise<T> {
+  const { Call } = await desktopRuntime()
+  return Call.ByName('github.com/Stringadmin/BoltCode/desktop/updates.Service.' + method, ...args) as Promise<T>
+}
+
+export async function subscribeUpdates(listener: (state: UpdateState) => void) {
+  const { Events } = await desktopRuntime()
+  return Events.On<UpdateState>('boltcode:update', ({ data }) => listener(data))
 }
 
 export async function copyText(text: string) {

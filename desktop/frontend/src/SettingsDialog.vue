@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { locale, setLocale, t } from './i18n'
-import { nextTick, ref } from 'vue'
-import { Cable, FolderOpen, Languages, Palette, Settings2, Smartphone, X } from '@lucide/vue'
+import { computed, nextTick, ref } from 'vue'
+import { Cable, FolderOpen, Languages, Palette, RefreshCw, Settings2, Smartphone, X } from '@lucide/vue'
 import AppearanceSettings from './AppearanceSettings.vue'
 import ModelSettings from './ModelSettings.vue'
 import MobileSettings from './MobileSettings.vue'
 import ProjectSettings from './ProjectSettings.vue'
+import UpdateSettings from './UpdateSettings.vue'
 import type { Appearance } from './appearance'
 import { afterDialogExit } from './motion'
-import type { State } from './native'
+import type { State, UpdateState } from './native'
 
-defineProps<{ state: State; rules: string[]; appearance: Appearance }>()
+const props = defineProps<{ state: State; rules: string[]; appearance: Appearance; update?: UpdateState; updateBlocked: boolean }>()
 const emit = defineEmits<{ saved: []; modelReady: []; access: []; archive: [path: string]; appearance: [value: Appearance] }>()
 const tabs = [
   { id: 'models', label: '模型与渠道', icon: Cable },
@@ -18,10 +19,11 @@ const tabs = [
   { id: 'appearance', label: '外观', icon: Palette },
   { id: 'language', label: '语言', icon: Languages },
   { id: 'mobile', label: '手机连接', icon: Smartphone },
+  { id: 'updates', label: '版本与更新', icon: RefreshCw },
 ] as const
 type Tab = typeof tabs[number]['id']
 const active = ref<Tab>('models')
-const version = import.meta.env.VITE_BOLTCODE_VERSION || '开发版'
+const version = computed(() => props.update?.current || import.meta.env.VITE_BOLTCODE_VERSION || '开发版')
 const dialog = ref<HTMLDialogElement>()
 const visible = ref(false)
 const guided = ref(false)
@@ -68,6 +70,7 @@ defineExpose({ open })
         <ProjectSettings v-else-if="active === 'project'" :state="state" :rules="rules" @saved="emit('saved')" @access="emit('access')" @archive="emit('archive', $event)" />
         <AppearanceSettings v-else-if="active === 'appearance'" :appearance="appearance" @change="emit('appearance', $event)" />
         <MobileSettings v-else-if="active === 'mobile'" :has-project="!!state.repository" />
+        <UpdateSettings v-else-if="active === 'updates'" :update="update" :blocked="updateBlocked" />
         <section v-else class="settings-page">
           <div class="settings-page-heading"><h2>{{ t('界面语言') }}</h2></div>
           <div class="settings-segmented" role="group" :aria-label="t('界面语言')">

@@ -196,6 +196,8 @@ button:active:not(:disabled) { transform: translateY(1px); }
 .project-row .project-remove:hover:not(:disabled) { background: var(--rose-bg); color: var(--rose); }
 :is(.project-archive, .project-remove) svg { width: 14px; height: 14px; }
 .settings-entry { display: grid; grid-template-columns: auto minmax(0,1fr) auto; text-align: left; width: 100%; min-width: 0; color: var(--ink); padding: 5px; }
+.settings-entry-icon:has(.update-ready-dot) { position: relative; }
+.update-ready-dot { position: absolute; inset: 1px 1px auto auto; width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 2px var(--paper); }
 .settings-entry:hover { background: var(--paper); }
 .settings-entry-icon { width: 29px; height: 29px; background: var(--paper); color: var(--muted); }
 .settings-entry-control { width: 14px; color: var(--muted); }

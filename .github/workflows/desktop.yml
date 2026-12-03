@@ -36,7 +36,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           go test ./...
           Push-Location desktop
-          try { go test ./workbench } finally { Pop-Location }
+          try { go test ./workbench ./updates } finally { Pop-Location }
       - name: Package Windows desktop
         run: |
           $PSNativeCommandUseErrorActionPreference = $true

@@ -742,6 +742,22 @@ func (s *Service) Stop(id string) {
 	}
 }
 
+// ReserveUpdate prevents a task or workspace validation from starting between
+// the idle check and the updater's normal application shutdown.
+func ReserveUpdate(s *Service) (func(), error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.active != nil || s.checking != nil {
+		return nil, errors.New("请在任务和验证结束后重启更新")
+	}
+	s.closed = true
+	return func() {
+		s.mu.Lock()
+		s.closed = false
+		s.mu.Unlock()
+	}, nil
+}
+
 // Close stops running turns, verification and review prewarming before the runtime exits.
 func Close(s *Service) {
 	s.mu.Lock()

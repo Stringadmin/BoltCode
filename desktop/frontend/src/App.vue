@@ -25,7 +25,7 @@ import WorkspaceMemoryList from './WorkspaceMemoryList.vue'
 import WorkspaceSetup from './WorkspaceSetup.vue'
 import { applyAppearance, normalizeAppearance, type Appearance } from './appearance'
 import { afterDialogExit } from './motion'
-import { browserNative, copyText, mobileNative, native, subscribe, subscribeMobile, type Approval, type Attachment, type Chat, type Message, type MobileRequest, type Repository, type State, type TurnEvent, type WorkspaceMemory } from './native'
+import { browserNative, copyText, mobileNative, native, subscribe, subscribeMobile, subscribeUpdates, updateNative, type Approval, type Attachment, type Chat, type Message, type MobileRequest, type Repository, type State, type TurnEvent, type UpdateState, type WorkspaceMemory } from './native'
 
 const appState = ref<State>({
   repository: '', name: '', chats: [], running: '', checking: '', recent: [], archivedProjects: [], providers: [], models: [], modelChannels: [], fullAccess: false,
@@ -33,6 +33,8 @@ const appState = ref<State>({
   projectChecks: { test: '', typecheck: '' },
   model: { id: '', label: '', provider: 'anthropic', name: '', baseURL: '', ready: false, hasKey: false },
 })
+const desktopUpdate = ref<UpdateState>()
+let announcedUpdate = ''
 const selected = ref('')
 const prompt = ref('')
 const references = ref<string[]>([])
@@ -478,8 +480,17 @@ async function newChat() {
   }
 }
 
-function openSettings(tab?: 'models' | 'project', firstModel = false) {
-  if (!controlsBusy.value) void settings.value?.open(tab, firstModel)
+function openSettings(tab?: 'models' | 'project' | 'updates', firstModel = false) {
+  if (!controlsBusy.value) void settings.value?.open(tab || (desktopUpdate.value?.stage === 'ready' ? 'updates' : undefined), firstModel)
+}
+
+function applyUpdate(state: UpdateState) {
+  if (state.revision < (desktopUpdate.value?.revision || 0)) return
+  desktopUpdate.value = state
+  if (state.stage === 'ready' && state.latest && state.latest !== announcedUpdate) {
+    announcedUpdate = state.latest
+    showToast('更新已下载，可在设置中重启安装', 'success')
+  }
 }
 
 function openProjectSettings() {
@@ -1334,6 +1345,7 @@ watchEffect(() => {
 }, { flush: 'post' })
 
 let stopMobileEvents: (() => void) | undefined
+let stopUpdateEvents: (() => void) | undefined
 let paneObserver: ResizeObserver | undefined
 onMounted(async () => {
   scrollObserver = new ResizeObserver(scheduleLatestScroll)
@@ -1349,6 +1361,10 @@ onMounted(async () => {
   browserWidth.value = readPaneWidth('browser-width')
   window.addEventListener('resize', updateViewport)
   void browserNative<boolean>('Available').then((available) => { browserAvailable.value = available }).catch(report)
+  void subscribeUpdates(applyUpdate).then(async unsubscribe => {
+    stopUpdateEvents = unsubscribe
+    applyUpdate(await updateNative<UpdateState>('State'))
+  }).catch(report)
   try {
     stopEvents = await subscribe(onTurn)
     stopMobileEvents = await subscribeMobile(request => { void onMobileRequest(request).catch(report) })
@@ -1362,6 +1378,7 @@ onMounted(async () => {
 onUnmounted(() => {
   stopEvents?.()
   stopMobileEvents?.()
+  stopUpdateEvents?.()
   clearTimeout(recordTimer)
   clearTimeout(scrollTimer)
   clearTimeout(toastTimer)
@@ -1428,7 +1445,7 @@ onUnmounted(() => {
       </nav>
       <div class="side-footer">
         <button class="settings-entry action" :aria-label="t('设置')" :title="t('设置')" :disabled="controlsBusy" @click="openSettings()">
-          <span class="settings-entry-icon"><Settings2 /></span>
+          <span class="settings-entry-icon"><Settings2 /><i v-if="desktopUpdate?.stage === 'ready'" class="update-ready-dot" aria-hidden="true"></i></span>
           <strong class="settings-entry-label">{{ t('设置') }}</strong>
           <ChevronRight class="settings-entry-control" />
         </button>
@@ -1639,7 +1656,7 @@ onUnmounted(() => {
           :min-width="325" :remaining-width="browserOverlay ? 24 : 320" @resizing="browserResizing = $event" @save="savePaneWidth('browser-width', browserWidth)" />
       </div>
     </main>
-    <SettingsDialog ref="settings" :state="appState" :rules="projectRules" :appearance="appearance"
+    <SettingsDialog ref="settings" :state="appState" :rules="projectRules" :appearance="appearance" :update="desktopUpdate" :update-blocked="controlsBusy"
       @saved="modelSaved()" @model-ready="modelSaved(true)" @access="toggleAccess" @archive="archiveProject" @appearance="saveAppearance" />
     <UndoDialog ref="undoDialog" @restored="undoRestored" />
     <RepairComparisonDialog v-if="chat?.branch" :key="chat.id" ref="repairDialog" :chat-id="chat.id"

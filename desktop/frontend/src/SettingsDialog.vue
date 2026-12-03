@@ -10,7 +10,7 @@ import { afterDialogExit } from './motion'
 import type { State } from './native'
 
 defineProps<{ state: State; rules: string[]; appearance: Appearance }>()
-const emit = defineEmits<{ saved: []; access: []; archive: [path: string]; appearance: [value: Appearance] }>()
+const emit = defineEmits<{ saved: []; modelReady: []; access: []; archive: [path: string]; appearance: [value: Appearance] }>()
 const tabs = [
   { id: 'models', label: '模型与渠道', icon: Cable },
   { id: 'project', label: '项目', icon: FolderOpen },
@@ -22,6 +22,7 @@ const active = ref<Tab>('models')
 const version = import.meta.env.VITE_BOLTCODE_VERSION || '开发版'
 const dialog = ref<HTMLDialogElement>()
 const visible = ref(false)
+const guided = ref(false)
 const body = ref<HTMLElement>()
 
 function switchTab(tab: Tab) {
@@ -29,12 +30,18 @@ function switchTab(tab: Tab) {
   if (body.value) body.value.scrollTop = 0
 }
 
-async function open(tab?: Tab) {
+async function open(tab?: Tab, firstModel = false) {
   if (tab) switchTab(tab)
+  guided.value = firstModel
   if (dialog.value?.open) return
   visible.value = true
   await nextTick()
   if (dialog.value && !dialog.value.open) dialog.value.showModal()
+}
+
+function finishModelSetup() {
+  dialog.value?.close()
+  emit('modelReady')
 }
 
 defineExpose({ open })
@@ -54,7 +61,8 @@ defineExpose({ open })
           @click="switchTab(tab.id)"><component :is="tab.icon" /> <span>{{ t(tab.label) }}</span></button>
       </nav>
       <div ref="body" class="settings-body">
-        <ModelSettings v-if="active === 'models'" :active="state.model" :models="state.models" :channels="state.modelChannels" :providers="state.providers" @saved="emit('saved')" />
+        <ModelSettings v-if="active === 'models'" :active="state.model" :models="state.models" :channels="state.modelChannels" :providers="state.providers"
+          :guided="guided" @saved="emit('saved')" @ready="finishModelSetup" />
         <ProjectSettings v-else-if="active === 'project'" :state="state" :rules="rules" @saved="emit('saved')" @access="emit('access')" @archive="emit('archive', $event)" />
         <AppearanceSettings v-else-if="active === 'appearance'" :appearance="appearance" @change="emit('appearance', $event)" />
         <section v-else class="settings-page">

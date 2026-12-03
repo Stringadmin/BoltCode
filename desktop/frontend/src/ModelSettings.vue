@@ -2,10 +2,11 @@
 import { t } from './i18n'
 import { computed, ref, watch } from 'vue'
 import { Cable, Check, ChevronDown, Cpu, PencilLine, Plus, Radio } from '@lucide/vue'
-import { native, type Model, type ModelChannel, type Provider, type ReasoningEffort } from './native'
+import { modelProblem } from './modelProblems'
+import { native, type Model, type ModelChannel, type ModelProbe, type Provider, type ReasoningEffort } from './native'
 
-const props = defineProps<{ active: Model; models: Model[]; channels: ModelChannel[]; providers: Provider[] }>()
-const emit = defineEmits<{ saved: [] }>()
+const props = defineProps<{ active: Model; models: Model[]; channels: ModelChannel[]; providers: Provider[]; guided: boolean }>()
+const emit = defineEmits<{ saved: []; ready: [] }>()
 const selectedID = ref('')
 const channel = computed(() => props.channels.find(item => item.id === selectedID.value))
 const models = computed(() => props.models.filter(item => item.channelId === selectedID.value))
@@ -19,11 +20,13 @@ const url = ref('')
 const key = ref('')
 const label = ref('')
 const modelID = ref('')
+const modelInput = ref<HTMLInputElement>()
 const contextWindow = ref('')
 const effort = ref<ReasoningEffort>('auto')
 const busy = ref('')
 const error = ref('')
-const status = ref('')
+const probe = ref<ModelProbe>()
+const problem = computed(() => modelProblem(probe.value?.kind))
 const catalog = computed(() => props.providers.some(item => item.id === provider.value) ? props.providers :
   [...props.providers, { id: provider.value, label: provider.value, baseURL: '', custom: true }])
 const providerInfo = computed(() => catalog.value.find(item => item.id === provider.value))
@@ -47,8 +50,10 @@ watch(() => props.channels, (channels) => {
 
 function clearFeedback() {
   error.value = ''
-  status.value = ''
+  probe.value = undefined
 }
+watch(modelID, () => { probe.value = undefined })
+watch(modelInput, input => { if (props.guided) input?.focus() }, { flush: 'post' })
 
 function selectChannel(id: string) {
   selectedID.value = id
@@ -91,9 +96,11 @@ async function saveChannel() {
   busy.value = 'channel'
   clearFeedback()
   try {
+    const added = creatingChannel.value
     const saved = await native<ModelChannel>('SaveModelChannel', creatingChannel.value ? '' : selectedID.value,
       channelLabel.value, provider.value, url.value, key.value)
     selectChannel(saved.id)
+    if (added) editModel()
     emit('saved')
   } catch (cause) {
     error.value = String(cause instanceof Error ? cause.message : cause)
@@ -105,10 +112,14 @@ async function saveModel() {
   busy.value = 'model'
   clearFeedback()
   try {
-    await native<Model>('SaveChannelModelWithContext', selectedID.value, editingID.value, label.value,
+    const saved = await native<Model>('SaveChannelModelWithContext', selectedID.value, editingID.value, label.value,
       modelID.value, effort.value, contextWindow.value)
+    if (props.guided && props.active.id && props.active.id !== saved.id && saved.ready) {
+      await native('SelectModel', saved.id)
+    }
     modelEditor.value = false
-    emit('saved')
+    if (props.guided && saved.ready) emit('ready')
+    else emit('saved')
   } catch (cause) {
     error.value = String(cause instanceof Error ? cause.message : cause)
   } finally { busy.value = '' }
@@ -119,8 +130,7 @@ async function testModel() {
   busy.value = 'test'
   clearFeedback()
   try {
-    const latency = await native<number>('TestChannelModel', selectedID.value, modelID.value)
-    status.value = t('连接成功 · {0} ms', latency)
+    probe.value = await native<ModelProbe>('ProbeChannelModel', selectedID.value, modelID.value)
   } catch (cause) {
     error.value = String(cause instanceof Error ? cause.message : cause)
   } finally { busy.value = '' }
@@ -201,27 +211,32 @@ async function activate(id: string) {
       <form v-if="modelEditor" class="settings-section settings-editor" @submit.prevent="saveModel">
         <h3>{{ editingID ? t('编辑模型') : t('添加模型') }}</h3>
         <fieldset :disabled="!!busy" class="settings-fields">
+          <label class="settings-field-wide">{{ t('模型 ID') }}<input ref="modelInput" v-model.trim="modelID" required spellcheck="false" autocomplete="off"></label>
           <label>{{ t('显示名称') }}<input v-model.trim="label" maxlength="64" :placeholder="modelID || t('可选')" autocomplete="off"></label>
           <label>{{ t('思维强度') }}
             <span class="select-control settings-select"><select v-model="effort" class="menu-select">
               <option v-for="(name, id) in effortNames" :key="id" :value="id">{{ t(name) }}</option>
             </select><ChevronDown class="select-chevron" aria-hidden="true" /></span>
           </label>
-          <label class="settings-field-wide">{{ t('模型 ID') }}<input v-model.trim="modelID" required spellcheck="false" autocomplete="off"></label>
           <label>{{ t('上下文大小（tokens）') }}
             <input v-model.trim="contextWindow" maxlength="32" :placeholder="t('留空自动 · 例如 128k')" spellcheck="false" autocomplete="off">
           </label>
         </fieldset>
+        <div v-if="probe?.kind" class="model-probe" role="alert">
+          <strong class="failure">{{ problem?.title || t('模型连接失败') }}</strong>
+          <p v-if="problem?.hint" class="muted">{{ problem.hint }}</p>
+          <details v-if="probe.detail"><summary>{{ t('查看错误详情') }}</summary><pre>{{ probe.detail }}</pre></details>
+        </div>
+        <p v-else-if="probe" class="success" role="status">{{ t('连接成功 · {0} ms', probe.latencyMs) }}</p>
         <div class="settings-actions">
           <button class="action outline" type="button" :disabled="!!busy || !modelID" @click="testModel"><Radio /> {{ busy === 'test' ? t('测试中…') : t('测试连接') }}</button>
           <div class="actions">
             <button class="action outline" type="button" :disabled="!!busy" @click="modelEditor = false; clearFeedback()">{{ t('取消') }}</button>
-            <button class="action primary" type="submit" :disabled="!!busy">{{ busy === 'model' ? t('正在保存…') : t('保存模型') }}</button>
+            <button class="action primary" type="submit" :disabled="!!busy">{{ busy === 'model' ? t('正在保存…') : guided ? t('保存并使用') : t('保存模型') }}</button>
           </div>
         </div>
       </form>
     </template>
     <p v-if="error" class="failure" role="alert">{{ t(error) }}</p>
-    <p v-if="status" class="success" role="status">{{ status }}</p>
   </section>
 </template>

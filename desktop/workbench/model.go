@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 	"os"
@@ -31,6 +32,12 @@ type Model struct {
 	ContextWindow      int                   `json:"contextWindow,omitempty"`
 	ReasoningEffort    agent.ReasoningEffort `json:"reasoningEffort,omitempty"`
 	ReasoningSupported bool                  `json:"reasoningSupported"`
+}
+
+type ModelProbe struct {
+	LatencyMS int64  `json:"latencyMs"`
+	Kind      string `json:"kind,omitempty"`
+	Detail    string `json:"detail,omitempty"`
 }
 
 type Provider struct {
@@ -422,16 +429,55 @@ func (s *Service) testModel(id string, active bool, provider, name, baseURL, key
 }
 
 func checkModelConnection(config agent.Config) (int64, error) {
+	latency, err := runModelProbe(config)
+	if err == nil {
+		return latency, nil
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return 0, errors.New("模型连接超时，请检查网络和 API 地址")
+	}
+	return 0, fmt.Errorf("连接失败：%s", modelError(err, config.APIKey))
+}
+
+func runModelProbe(config agent.Config) (int64, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	start := time.Now()
 	if err := agent.CheckConnection(ctx, config); err != nil {
 		if ctx.Err() != nil {
-			return 0, errors.New("模型连接超时，请检查网络和 API 地址")
+			return 0, ctx.Err()
 		}
-		return 0, fmt.Errorf("连接失败：%s", modelError(err, config.APIKey))
+		return 0, err
 	}
 	return time.Since(start).Milliseconds(), nil
+}
+
+func modelFailureKind(err error) string {
+	var httpErr *agent.HTTPStatusError
+	var timeout net.Error
+	var network *url.Error
+	switch {
+	case errors.As(err, &httpErr):
+		switch {
+		case httpErr.Code == 401 || httpErr.Code == 403:
+			return "auth"
+		case httpErr.Code == 404:
+			return "endpoint"
+		case httpErr.Code == 429:
+			return "rate_limit"
+		case httpErr.Code >= 500:
+			return "provider"
+		case httpErr.Code == 400:
+			return "request"
+		}
+	case errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &timeout) && timeout.Timeout()):
+		return "timeout"
+	case errors.As(err, &network):
+		return "network"
+	case agent.IsIncompleteReply(err) || errors.Is(err, io.ErrUnexpectedEOF):
+		return "incomplete"
+	}
+	return "unknown"
 }
 
 func modelError(err error, key string) string {

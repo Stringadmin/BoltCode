@@ -268,21 +268,37 @@ func (s *Service) saveChannelModel(channelID, id, label, name, rawEffort string,
 }
 
 func (s *Service) TestChannelModel(channelID, name string) (int64, error) {
-	s.mu.Lock()
-	store, err := s.loadModels()
-	s.mu.Unlock()
-	if err != nil {
-		return 0, err
-	}
-	if name = strings.TrimSpace(name); name == "" {
-		return 0, errors.New("请输入模型 ID")
-	}
-	if store.channel(channelID) == nil {
-		return 0, errors.New("请先保存渠道")
-	}
-	cfg, err := store.hydrate(&savedModel{Model: Model{ChannelID: channelID, Name: name}}).config()
+	cfg, err := s.channelProbeConfig(channelID, name)
 	if err != nil {
 		return 0, err
 	}
 	return checkModelConnection(*cfg)
+}
+
+func (s *Service) ProbeChannelModel(channelID, name string) (ModelProbe, error) {
+	cfg, err := s.channelProbeConfig(channelID, name)
+	if err != nil {
+		return ModelProbe{}, err
+	}
+	latency, err := runModelProbe(*cfg)
+	if err != nil {
+		return ModelProbe{Kind: modelFailureKind(err), Detail: redact(err.Error(), cfg.APIKey)}, nil
+	}
+	return ModelProbe{LatencyMS: latency}, nil
+}
+
+func (s *Service) channelProbeConfig(channelID, name string) (*agent.Config, error) {
+	s.mu.Lock()
+	store, err := s.loadModels()
+	s.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	if name = strings.TrimSpace(name); name == "" {
+		return nil, errors.New("请输入模型 ID")
+	}
+	if store.channel(channelID) == nil {
+		return nil, errors.New("请先保存渠道")
+	}
+	return store.hydrate(&savedModel{Model: Model{ChannelID: channelID, Name: name}}).config()
 }

@@ -10,6 +10,7 @@ export interface Message {
   continuation?: boolean
   detail?: string
   failed?: boolean
+  errorKind?: string
   output?: string
   progress?: boolean
   durationMs?: number
@@ -88,6 +89,12 @@ export interface ModelChannel {
   provider: string
   baseURL: string
   hasKey: boolean
+}
+
+export interface ModelProbe {
+  latencyMs: number
+  kind?: string
+  detail?: string
 }
 
 export interface Provider {

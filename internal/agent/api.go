@@ -23,6 +23,16 @@ var sleepFn = time.Sleep
 // Explicit provider limits should not trigger identical billable retries.
 var errIncompleteReply = errors.New("模型未完成本轮输出")
 
+type HTTPStatusError struct {
+	Code int
+	text string
+}
+
+func (err *HTTPStatusError) Error() string { return err.text }
+
+// IsIncompleteReply reports when the provider explicitly ended an unfinished reply.
+func IsIncompleteReply(err error) bool { return errors.Is(err, errIncompleteReply) }
+
 const anthropicAPIVersion = "2023-06-01"
 
 // callAPI sends the current conversation to the API and streams the response.
@@ -185,16 +195,19 @@ func (a *Agent) doOnce(ctx context.Context, client *http.Client, url string, pay
 	var errBody bytes.Buffer
 	errBody.ReadFrom(resp.Body)
 	msg := fmt.Sprintf("API %d: %s", resp.StatusCode, truncateStr(string(errBody.Bytes()), 200, "..."))
+	failure := &HTTPStatusError{Code: resp.StatusCode, text: msg}
 
 	switch {
 	case resp.StatusCode == 429:
 		// Rate limited — honor the server's Retry-After if present.
-		return nil, Usage{}, fmt.Errorf("%s (rate limited)", msg), true, parseRetryAfter(resp.Header.Get("Retry-After"))
+		failure.text += " (rate limited)"
+		return nil, Usage{}, failure, true, parseRetryAfter(resp.Header.Get("Retry-After"))
 	case resp.StatusCode >= 500:
-		return nil, Usage{}, fmt.Errorf("%s (server error)", msg), true, 0
+		failure.text += " (server error)"
+		return nil, Usage{}, failure, true, 0
 	default:
 		// 4xx (auth, bad request, etc.) is deterministic — don't retry.
-		return nil, Usage{}, fmt.Errorf("%s", msg), false, 0
+		return nil, Usage{}, failure, false, 0
 	}
 }
 

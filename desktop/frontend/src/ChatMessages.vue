@@ -7,14 +7,16 @@ import BrowserCheckCard from './BrowserCheckCard.vue'
 import MarkdownMessage from './MarkdownMessage.vue'
 import TurnActivity from './TurnActivity.vue'
 import TurnPlan from './TurnPlan.vue'
+import TurnRecovery from './TurnRecovery.vue'
 import WorkspaceMemoryList from './WorkspaceMemoryList.vue'
 import type { BrowserCheck, Message, RepairTurnStatus } from './native'
 
 const props = defineProps<{
   chatId: string; messages: Message[]; running: boolean; streaming: string; canUndo: boolean; canReplay: boolean
   repairTurns?: Record<string, RepairTurnStatus>; repairRunning?: string; readOnly: boolean
+  recoveryState?: 'failed' | 'interrupted'; canResume: boolean
 }>()
-const emit = defineEmits<{ undo: [turnId: string]; review: [event: MouseEvent]; repair: [turnId: string]; error: [cause: unknown] }>()
+const emit = defineEmits<{ undo: [turnId: string]; review: [event: MouseEvent]; repair: [turnId: string]; error: [cause: unknown]; resume: []; models: [] }>()
 
 function resultTitle(result: NonNullable<Message['turnResult']>) {
   if (result.status === 'failed') return '构建失败'
@@ -55,7 +57,8 @@ const turns = computed(() => {
     const verifying = !!user?.turnId && user.turnId === props.repairRunning
     const showUserDetails = user && (!user.continuation || user.projectRules?.length || user.workspaceMemory || user.undone || showUndo)
     return { key, user, result: user?.turnResult, repair, verifying, steps, reply: replies.join('\n\n'), errors, browserChecks, showUndo, showUserDetails, latest: index === history.length - 1 }
-  }).filter(turn => !turn.user?.continuation || turn.showUserDetails || turn.result || turn.repair || turn.user?.plan?.length || turn.user?.recovered || turn.steps.length || turn.reply || turn.errors.length || turn.browserChecks.length)
+  }).filter(turn => !turn.user?.continuation || turn.showUserDetails || turn.result || turn.repair || turn.user?.plan?.length || turn.user?.recovered ||
+    turn.steps.length || turn.reply || turn.errors.length || turn.browserChecks.length || (turn.latest && props.recoveryState))
 })
 
 </script>
@@ -85,7 +88,7 @@ const turns = computed(() => {
           <RotateCcw /> {{ t('撤回本轮改动') }}
         </button>
       </div>
-      <p v-if="turn.user?.recovered" class="turn-recovery">{{ t('上次运行意外中断，继续前会核对工作区。') }}</p>
+      <p v-if="turn.user?.recovered && !(turn.latest && recoveryState)" class="turn-recovery">{{ t('上次运行意外中断，继续前会核对工作区。') }}</p>
       <TurnPlan v-if="turn.user?.plan?.length" :steps="turn.user.plan"
         :running="running && turn.latest && turn.user.durationMs === undefined" />
       <TurnActivity v-if="turn.steps.length" :steps="turn.steps" :duration-ms="turn.user?.durationMs"
@@ -99,7 +102,11 @@ const turns = computed(() => {
           <MarkdownMessage :text="turn.reply" />
         </div>
       </div>
-      <p v-for="(error, errorIndex) in turn.errors" :key="errorIndex" class="failure message-error" role="status">{{ t(error.text) }}</p>
+      <TurnRecovery v-if="turn.latest && recoveryState" :state="recoveryState" :failure="turn.errors.at(-1)" :recovered="turn.user?.recovered"
+        :disabled="!canResume" @resume="emit('resume')" @models="emit('models')" />
+      <template v-else>
+        <p v-for="(error, errorIndex) in turn.errors" :key="errorIndex" class="failure message-error" role="status">{{ t(error.text) }}</p>
+      </template>
       <BrowserCheckCard v-for="check in turn.browserChecks" :key="check.id" :check="check" :chat-id="chatId"
         :disabled="!canReplay" @error="emit('error', $event)" />
       <section v-if="turn.result || turn.repair" class="turn-result" :aria-label="t('本轮结果')">

@@ -2,7 +2,7 @@
 import { t, translateNotice } from './i18n'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch, watchEffect } from 'vue'
 import {
-  Archive, ArchiveRestore, ArrowDown, ArrowUp, ArrowUpRight, AtSign, BrainCircuit, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Columns2,
+  Archive, ArchiveRestore, ArrowDown, ArrowRight, ArrowUp, ArrowUpRight, AtSign, BrainCircuit, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Columns2,
   Check, CornerUpLeft, FileCode2, Files, FolderOpen, GitBranch, Globe, History, Info, ListOrdered, Monitor, PanelLeftClose, PanelLeftOpen, Paperclip, PencilLine, Play,
   Plus, Settings2, Shield, ShieldAlert, Square, Terminal, Trash2, X,
 } from '@lucide/vue'
@@ -21,6 +21,7 @@ import SettingsDialog from './SettingsDialog.vue'
 import UndoDialog from './UndoDialog.vue'
 import WindowControls from './WindowControls.vue'
 import WorkspaceMemoryList from './WorkspaceMemoryList.vue'
+import WorkspaceSetup from './WorkspaceSetup.vue'
 import { applyAppearance, normalizeAppearance, type Appearance } from './appearance'
 import { afterDialogExit } from './motion'
 import { browserNative, copyText, native, subscribe, type Approval, type Attachment, type Chat, type Message, type Repository, type State, type TurnEvent, type WorkspaceMemory } from './native'
@@ -160,8 +161,12 @@ const waitingMessages = computed(() => queuedMessages.value.filter(item => item.
 const queuePaused = computed(() => autoSendChat.value !== selected.value)
 const willQueue = computed(() => currentRunning.value || queuedMessages.value.length > 0)
 const hasThread = computed(() => !!chat.value?.messages?.length || currentRunning.value)
-const canContinue = computed(() => !running.value && !foregroundCheck.value && !chat.value?.merged && !chat.value?.archived &&
-  ['failed', 'interrupted'].includes(chat.value?.runState || ''))
+const recoveryState = computed(() => {
+  const entry = chat.value
+  if (currentRunning.value || entry?.merged || entry?.archived) return undefined
+  return entry?.runState === 'failed' || entry?.runState === 'interrupted' ? entry.runState : undefined
+})
+const canContinue = computed(() => !!recoveryState.value && !running.value && !composerBlocked.value)
 const activeThread = computed(() => appState.value.chats.find((item) => item.id === running.value))
 const sidebarCompact = computed(() => sidebarPreference.value ? sidebarPreference.value === 'compact' : viewportWidth.value < 730)
 const reviewOverlay = computed(() => reviewOpen.value && !reviewExpanded.value && viewportWidth.value <= 980)
@@ -469,8 +474,8 @@ async function newChat() {
   }
 }
 
-function openSettings(tab?: 'models' | 'project') {
-  if (!controlsBusy.value) void settings.value?.open(tab)
+function openSettings(tab?: 'models' | 'project', firstModel = false) {
+  if (!controlsBusy.value) void settings.value?.open(tab, firstModel)
 }
 
 function openProjectSettings() {
@@ -530,9 +535,13 @@ async function changeReasoningEffort(event: Event) {
   }
 }
 
-async function modelSaved() {
+async function modelSaved(focusComposer = false) {
   try {
     await refresh()
+    if (focusComposer && appState.value.repository) {
+      await nextTick()
+      editor.value?.focus()
+    }
   } catch (cause) {
     report(cause)
   }
@@ -662,17 +671,12 @@ async function submit() {
     if (!appState.value.repository) await chooseRepository()
     if (!appState.value.repository) return
     if (!appState.value.model.ready) {
-      if (!prompt.value) {
-        prompt.value = text
-        references.value = item.references
-        attachments.value = item.attachments
-        rememberDraft()
-        rememberReferences()
-        rememberAttachments()
+      if (!prompt.value.trim() && !references.value.length && !attachments.value.length) {
+        fillComposer(item)
         if (oldDraft !== draftKey()) clearMessageDraft(oldDraft)
       }
       preparing.value = false
-      openSettings('models')
+      openSettings('models', !hasThread.value)
       return
     }
     if (!chat.value) await createChat()
@@ -1235,12 +1239,12 @@ function jumpLatest() {
 }
 
 function resume() {
-  if (!chat.value || !canContinue.value || composerBlocked.value) return
+  if (!chat.value || !canContinue.value) return
   if (!appState.value.model.ready) {
     openSettings('models')
     return
   }
-  void sendTurn(chat.value, { continuation: true, mode: mode.value })
+  void sendTurn(chat.value, { continuation: true, mode: chat.value.runMode || mode.value })
 }
 
 function editorKey(event: KeyboardEvent) {
@@ -1407,31 +1411,24 @@ onUnmounted(() => {
               <div v-if="initializing" class="empty">
                 <div class="empty-mark"><img src="/icon.png" alt=""></div><h2>{{ t('正在打开 BoltCode…') }}</h2>
               </div>
+              <WorkspaceSetup v-else-if="!hasThread && (!appState.repository || !appState.model.ready)"
+                :project="appState.name" :model="appState.model.ready ? appState.model.label : ''" :busy="controlsBusy || choosing"
+                @folder="chooseRepository()" @models="openSettings('models', true)" />
               <div v-else-if="!hasThread" class="empty">
-                <div class="empty-mark">
-                  <FolderOpen v-if="!appState.repository" /><Settings2 v-else-if="!appState.model.ready" />
-                  <img v-else src="/icon.png" alt="">
-                </div>
-                <h2 v-if="!appState.repository">{{ t('打开一个项目') }}</h2>
-                <h2 v-else-if="!appState.model.ready">{{ t('配置编程模型') }}</h2>
-                <h2 v-else>{{ t('开始一条开发对话') }}</h2>
-                <p v-if="!appState.repository">{{ t('可以选择空文件夹或 Git 仓库。') }}</p>
-                <p v-else-if="appState.model.ready">{{ folderWorkspace ? t('构建时直接修改所选文件夹') : appState.name }}</p>
-                <button v-if="!appState.repository" class="action primary" :disabled="choosing" @click="chooseRepository()"><FolderOpen /> {{ t('打开文件夹') }}</button>
-                <button v-else-if="!appState.model.ready" class="action primary" @click="openSettings('models')"><Settings2 /> {{ t('配置模型') }}</button>
+                <div class="empty-mark"><img src="/icon.png" alt=""></div>
+                <h2>{{ t('开始一条开发对话') }}</h2>
+                <p>{{ folderWorkspace ? t('构建时直接修改所选文件夹') : appState.name }}</p>
+                <button class="action outline" type="button" @click="editor?.focus()"><ArrowRight /> {{ t('发送第一条消息') }}</button>
               </div>
               <ChatMessages v-else :key="chat?.id || ''" :chat-id="chat?.id || ''" :messages="chat?.messages || []" :running="currentRunning"
                 :streaming="currentRunning ? streaming : ''" :can-replay="!controlsBusy && !chat?.archived"
                 :repair-turns="chat?.repairTurns" :repair-running="appState.checking === chat?.id ? appState.repairTurn : ''" :read-only="!!chat?.archived"
-                @repair="repairDialog?.show($event)"
+                :recovery-state="recoveryState" :can-resume="canContinue"
+                @repair="repairDialog?.show($event)" @resume="resume" @models="openSettings('models')"
                 :can-undo="!running && !appState.checking && !chat?.merged && !chat?.archived" @undo="previewUndo" @review="openReview" @error="report" />
               <p v-if="currentRunning && phase && !streaming && !approval" class="thinking" role="status">
                 <span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>{{ t(phase) }}</span>
               </p>
-              <div v-if="canContinue" class="resume-row">
-                <span>{{ chat?.runState === 'failed' ? t('上次执行失败') : t('任务已停止') }}</span>
-                <button class="action outline" type="button" @click="resume"><Play /> {{ t('继续任务') }}</button>
-              </div>
               <button v-if="chat?.branch && !currentRunning && !chat.merged && hasThread" class="change-card"
                 :aria-expanded="reviewOpen" aria-controls="changes-drawer" :disabled="!!running" @click="openReview">
                 <span class="change-icon"><Files /></span><strong>{{ t('工作区改动') }}</strong>
@@ -1576,7 +1573,7 @@ onUnmounted(() => {
       </div>
     </main>
     <SettingsDialog ref="settings" :state="appState" :rules="projectRules" :appearance="appearance"
-      @saved="modelSaved" @access="toggleAccess" @archive="archiveProject" @appearance="saveAppearance" />
+      @saved="modelSaved()" @model-ready="modelSaved(true)" @access="toggleAccess" @archive="archiveProject" @appearance="saveAppearance" />
     <UndoDialog ref="undoDialog" @restored="undoRestored" />
     <RepairComparisonDialog v-if="chat?.branch" :key="chat.id" ref="repairDialog" :chat-id="chat.id"
       :check-run-id="appState.checkRunId" :busy="controlsBusy" :archived="!!chat.archived" @configure="openProjectSettings" />

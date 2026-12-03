@@ -1,7 +1,11 @@
 package workbench
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -9,6 +13,56 @@ import (
 	"github.com/Stringadmin/BoltCode/internal/agent"
 	"github.com/Stringadmin/BoltCode/internal/keyring"
 )
+
+func TestChannelProbeReportsFailureAndRedactsKey(t *testing.T) {
+	const key = "fixture-channel-secret"
+	for _, scenario := range []struct {
+		code int
+		kind string
+	}{
+		{http.StatusUnauthorized, "auth"},
+		{http.StatusNotFound, "endpoint"},
+		{http.StatusTooManyRequests, "rate_limit"},
+		{http.StatusBadGateway, "provider"},
+		{http.StatusOK, ""},
+	} {
+		t.Run(fmt.Sprint(scenario.code), func(t *testing.T) {
+			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if scenario.code != http.StatusOK {
+					http.Error(w, "Rejected "+r.Header.Get("Authorization"), scenario.code)
+					return
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"OK\"}}]}\n\ndata: [DONE]\n\n")
+			}))
+			defer provider.Close()
+			service, err := New(t.TempDir(), nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer Close(service)
+			channel, err := service.SaveModelChannel("", "Fixture", "openai", provider.URL, key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.ReadFile(service.modelPath())
+			if err != nil {
+				t.Fatal(err)
+			}
+			probe, err := service.ProbeChannelModel(channel.ID, "fixture")
+			if err != nil || probe.Kind != scenario.kind || strings.Contains(probe.Detail, key) {
+				t.Fatalf("unexpected result kind %q or unredacted diagnostic: %v", probe.Kind, err)
+			}
+			if scenario.kind != "" && !strings.Contains(probe.Detail, fmt.Sprintf("API %d", scenario.code)) {
+				t.Fatal("probe lost the provider status code")
+			}
+			after, err := os.ReadFile(service.modelPath())
+			if err != nil || !bytes.Equal(before, after) {
+				t.Fatal("testing the connection changed the saved configuration")
+			}
+		})
+	}
+}
 
 func TestModelChannelsMigrateAndShareCredentials(t *testing.T) {
 	root := t.TempDir()

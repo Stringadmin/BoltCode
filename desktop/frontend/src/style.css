@@ -344,6 +344,25 @@ h1 { font-size: 16px; font-weight: 680; overflow: hidden; text-overflow: ellipsi
 .empty h2 { font-size: clamp(21px, 3vw, 25px); font-weight: 650; }
 .empty p { color: var(--muted); }
 .empty .action { margin-top: 6px; }
+.setup-steps {
+  display: grid; gap: 4px; width: min(100%, 480px); margin: 7px 0 0; padding: 5px; list-style: none;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--paper); text-align: start;
+}
+.setup-steps li {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+  gap: 9px; min-height: 55px; padding: 6px 8px; border-radius: 7px;
+}
+.setup-steps li[data-current] { background: var(--surface); }
+.setup-steps li > div { min-width: 0; }
+.setup-steps strong, .setup-steps small { display: block; overflow-wrap: anywhere; }
+.setup-steps strong { font-weight: 620; }
+.setup-steps small { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.setup-step-icon {
+  display: grid; place-items: center; width: 29px; height: 29px;
+  border-radius: 6px; background: var(--sidebar); color: var(--muted);
+}
+.setup-steps .action { margin: 0; padding: 4px 7px; font-size: 12px; }
+.setup-steps .action svg { width: 14px; }
 .message-stack { display: grid; gap: 18px; min-width: 0; }
 .message { min-width: 0; }
 .transcript-turn { display: grid; gap: 15px; transition: opacity var(--motion) var(--ease); }
@@ -494,8 +513,20 @@ button.undo-trigger:hover { color: var(--active); background: var(--tint); }
 .typing-dots i:nth-child(2) { animation-delay: 105ms; }
 .typing-dots i:nth-child(3) { animation-delay: 210ms; }
 .running-dot { flex: 0 0 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--active); }
-.resume-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-inline-start: var(--turn-inset); color: var(--muted); font-size: 12px; }
-.resume-row .action { padding: 4px 7px; }
+.turn-recovery-card {
+  display: grid; gap: 6px; min-width: 0; margin-inline-start: var(--turn-inset); padding: 10px 11px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 12px;
+}
+.recovery-heading { display: flex; align-items: center; gap: 6px; }
+.recovery-heading svg { width: 15px; height: 15px; }
+.recovery-detail, .model-probe details { min-width: 0; color: var(--muted); }
+.recovery-detail summary, .model-probe summary { width: fit-content; cursor: pointer; }
+.recovery-detail pre, .model-probe pre {
+  max-height: 140px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  margin: 3px 0 0; padding: 6px 8px; border-radius: 5px; background: var(--sidebar); font-size: 11px;
+}
+.turn-recovery-card .action { padding: 4px 7px; }
+.model-probe { min-width: 0; display: grid; gap: 3px; font-size: 12px; }
 .change-card {
   display: grid; grid-template-columns: 27px minmax(0,1fr) auto; gap: 9px; align-items: center;
   width: min(calc(100% - var(--turn-inset)), 382px); margin-inline-start: var(--turn-inset); padding: 7px 9px;

@@ -33,6 +33,7 @@ type Message struct {
 	Continuation    bool             `json:"continuation,omitempty"`
 	Detail          string           `json:"detail,omitempty"`
 	Failed          bool             `json:"failed,omitempty"`
+	ErrorKind       string           `json:"errorKind,omitempty"`
 	Output          string           `json:"output,omitempty"`
 	Progress        bool             `json:"progress,omitempty"`
 	DurationMS      *int64           `json:"durationMs,omitempty"`
@@ -691,8 +692,9 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 		thread.RunState = "interrupted"
 	case runErr != nil:
 		thread.RunState = "failed"
+		kind := modelFailureKind(runErr)
 		runErr = errors.New(modelError(runErr, config.APIKey))
-		thread.Messages = append(thread.Messages, Message{Role: "error", Text: runErr.Error()})
+		thread.Messages = append(thread.Messages, Message{Role: "error", Text: runErr.Error(), ErrorKind: kind})
 	default:
 		thread.RunState = "done"
 	}

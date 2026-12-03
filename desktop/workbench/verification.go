@@ -36,6 +36,7 @@ type savedCheck struct {
 	Snapshot checkSnapshot `json:"snapshot"`
 	Changed  bool          `json:"changed,omitempty"`
 	Result   CheckResult   `json:"result"`
+	GoScope  *GoTestScope  `json:"goScope,omitempty"`
 }
 
 type CheckState struct {
@@ -43,6 +44,7 @@ type CheckState struct {
 	Command string       `json:"command"`
 	Status  string       `json:"status"`
 	Result  *CheckResult `json:"result,omitempty"`
+	GoScope *GoTestScope `json:"goScope,omitempty"`
 }
 
 func (check CheckState) timeout(full time.Duration) time.Duration {
@@ -53,10 +55,12 @@ func (check CheckState) timeout(full time.Duration) time.Duration {
 }
 
 type Verification struct {
-	Checks     []CheckState `json:"checks"`
-	Running    bool         `json:"running"`
-	Changed    bool         `json:"changed"`
-	Background bool         `json:"background,omitempty"`
+	Checks      []CheckState `json:"checks"`
+	Running     bool         `json:"running"`
+	Changed     bool         `json:"changed"`
+	Background  bool         `json:"background,omitempty"`
+	GoAvailable bool         `json:"goAvailable,omitempty"`
+	GoCheck     *CheckState  `json:"goCheck,omitempty"`
 }
 
 type verificationRun struct {
@@ -64,6 +68,8 @@ type verificationRun struct {
 	review       *snapshot
 	chatID       string
 	checkID      string
+	mode         verificationMode
+	goScope      *GoTestScope
 	repairTurn   string
 	background   bool
 	browserCheck bool
@@ -129,6 +135,25 @@ func (s *Service) verification(thread *storedChat, review, current *snapshot) Ve
 			check.Status = "running"
 		}
 	}
+	if current != nil {
+		projection.GoAvailable = rootGoModule(s.worktree(thread.ID))
+	}
+	goRunning := projection.Running && run.mode != configuredChecks
+	if goRunning {
+		projection.GoCheck = &CheckState{ID: goCheckID, Status: "running", GoScope: run.goScope}
+	}
+	for _, saved := range thread.CheckResults {
+		if saved.ID != goCheckID || goRunning && saved.RunID != run.id {
+			continue
+		}
+		result := saved.Result
+		status := result.Status
+		if current == nil || saved.Snapshot != current.checkSnapshot() || saved.Changed || projection.Changed {
+			status = "stale"
+		}
+		projection.GoCheck = &CheckState{ID: saved.ID, Command: result.Command, Status: status, Result: &result, GoScope: saved.GoScope}
+		break
+	}
 	return projection
 }
 
@@ -153,7 +178,7 @@ func (s *Service) CheckStatus(id, token string) (Verification, error) {
 	return s.verification(thread, review, current), nil
 }
 
-func (s *Service) beginVerification(id, token string) (*verificationRun, *snapshot, []CheckState, string, error) {
+func (s *Service) beginVerification(id, token string, mode verificationMode) (*verificationRun, *snapshot, []CheckState, string, error) {
 	if s.closed || s.active != nil || s.checking != nil {
 		return nil, nil, nil, "", errors.New("请等待当前任务或验证结束")
 	}
@@ -172,7 +197,7 @@ func (s *Service) beginVerification(id, token string) (*verificationRun, *snapsh
 		return nil, nil, nil, "", err
 	}
 	checks := s.projectChecks().configured()
-	if len(checks) == 0 {
+	if mode == configuredChecks && len(checks) == 0 {
 		return nil, nil, nil, "", errors.New("请先配置项目检查命令")
 	}
 	if err := checkGitOperations(s.worktree(id)); err != nil {
@@ -189,12 +214,12 @@ func (s *Service) beginVerification(id, token string) (*verificationRun, *snapsh
 	if config, _ := s.agentConfig(); config != nil {
 		key = config.APIKey
 	}
-	return &verificationRun{id: idgen.New("v"), chatID: id, checkID: checks[0].ID, done: make(chan struct{})}, review, checks, key, nil
+	return &verificationRun{id: idgen.New("v"), chatID: id, mode: mode, done: make(chan struct{})}, review, checks, key, nil
 }
 
 func (s *Service) RunChecks(id, token string) (Verification, error) {
 	s.mu.Lock()
-	run, review, checks, key, err := s.beginVerification(id, token)
+	run, review, checks, key, err := s.beginVerification(id, token, configuredChecks)
 	if err != nil {
 		s.mu.Unlock()
 		return Verification{}, err
@@ -266,8 +291,14 @@ func (s *Service) saveCheckResult(thread *storedChat, check savedCheck) error {
 func runProjectCheck(parent context.Context, workdir, command, key string, timeout time.Duration) CheckResult {
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
+	return captureCheck(ctx, command, key, func() (string, error) {
+		return agent.RunValidationCommand(ctx, workdir, command, key)
+	})
+}
+
+func captureCheck(ctx context.Context, command, key string, execute func() (string, error)) CheckResult {
 	start := time.Now()
-	output, err := agent.RunValidationCommand(ctx, workdir, command, key)
+	output, err := execute()
 	finish := time.Now()
 	result := CheckResult{
 		Command: command, Status: "passed", ExitCode: new(int), FinishedAt: finish,

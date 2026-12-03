@@ -1107,6 +1107,10 @@ button.undo-trigger:hover { color: var(--active); background: var(--tint); }
 .check-command, .check-previous { overflow-wrap: anywhere; font-size: 12px; }
 .check-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px; }
 .check-meta svg { width: 13px; height: 13px; }
+.go-check-scope { margin: 0; font-size: 12px; }
+.go-check-scope small { font-size: inherit; color: var(--muted); }
+.go-check-packages { display: grid; gap: 2px; max-height: 125px; margin: 1px 0; padding: 6px 8px; overflow: auto; list-style: none; background: var(--surface); border-radius: 6px; }
+.go-check-packages code { overflow-wrap: anywhere; }
 .check-log { position: relative; }
 .check-log .copy-button { position: absolute; top: 2px; right: 3px; background: var(--paper); }
 .check-log pre { margin: 2px 0 0; max-height: min(24dvh, 170px); overflow: auto; padding: 5px 33px 5px 7px; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: 5px; background: var(--sidebar); font-size: 11px; }

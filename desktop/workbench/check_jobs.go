@@ -11,11 +11,31 @@ import (
 
 const backgroundCheckTimeout = 15 * time.Minute
 
+type verificationMode int
+
+const (
+	configuredChecks verificationMode = iota
+	affectedGoChecks
+	fullGoChecks
+)
+
 // StartChecks starts one background run for the reviewed snapshot. Repeated
 // requests while it is running join that run.
 func (s *Service) StartChecks(id, token string) (Verification, error) {
+	return s.startBackgroundChecks(id, token, configuredChecks)
+}
+
+func (s *Service) StartGoChecks(id, token string, full bool) (Verification, error) {
+	mode := affectedGoChecks
+	if full {
+		mode = fullGoChecks
+	}
+	return s.startBackgroundChecks(id, token, mode)
+}
+
+func (s *Service) startBackgroundChecks(id, token string, mode verificationMode) (Verification, error) {
 	s.mu.Lock()
-	if current := s.checking; current != nil && current.background && current.review != nil && current.chatID == id && current.review.Token == token {
+	if current := s.checking; current != nil && current.background && current.review != nil && current.mode == mode && current.chatID == id && current.review.Token == token {
 		thread, err := s.chat(id)
 		if err != nil {
 			s.mu.Unlock()
@@ -25,7 +45,7 @@ func (s *Service) StartChecks(id, token string) (Verification, error) {
 		s.mu.Unlock()
 		return status, nil
 	}
-	run, review, checks, key, err := s.beginVerification(id, token)
+	run, review, checks, key, err := s.beginVerification(id, token, mode)
 	if err != nil {
 		s.mu.Unlock()
 		return Verification{}, err
@@ -51,7 +71,11 @@ func (s *Service) runBackgroundChecks(ctx context.Context, run *verificationRun,
 	var runErr error
 	root, workdir, err := s.prepareCheckSnapshot(repo, review)
 	if err == nil {
-		passed, failed, runErr = s.verifySnapshot(ctx, run, review, workdir, checks, key)
+		if run.mode == configuredChecks {
+			passed, failed, runErr = s.verifySnapshot(ctx, run, review, workdir, checks, key)
+		} else {
+			passed, failed, runErr = s.verifyGoSnapshot(ctx, run, review, workdir, checks, key)
+		}
 	} else {
 		runErr = err
 	}

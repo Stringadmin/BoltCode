@@ -4,7 +4,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { CircleCheck, FileCode2, Files, GitBranch, GitCompareArrows, GitMerge, LoaderCircle, Maximize2, Minimize2, RefreshCw, X } from '@lucide/vue'
 import CopyButton from './CopyButton.vue'
 import VerificationBar from './VerificationBar.vue'
-import { native, type ProjectChecks, type Review, type ReviewFile, type ReviewOpening, type Verification } from './native'
+import { native, type CheckMode, type ProjectChecks, type Review, type ReviewFile, type ReviewOpening, type Verification } from './native'
 
 const props = defineProps<{
   chatId: string; open: boolean; merged: boolean; archived: boolean; expanded: boolean;
@@ -145,15 +145,18 @@ async function updateChecks() {
   }
 }
 
-async function runChecks(background: boolean) {
+async function runChecks(mode: CheckMode) {
   const token = review.value?.token
   if (!token || merging.value || !canApply.value) return
   checkError.value = ''
   confirming.value = false
   const generation = ++checkVersion
+  const background = mode !== 'worktree'
   try {
     verification.value = { ...verification.value, running: true, background }
-    const next = await native<Verification>(background ? 'StartChecks' : 'RunChecks', props.chatId, token)
+    const goCheck = mode === 'go' || mode === 'go-full'
+    const next = goCheck ? await native<Verification>('StartGoChecks', props.chatId, token, mode === 'go-full')
+      : await native<Verification>(background ? 'StartChecks' : 'RunChecks', props.chatId, token)
     if (generation === checkVersion && token === review.value?.token) verification.value = next
   } catch (cause) {
     if (generation !== checkVersion || token !== review.value?.token) return

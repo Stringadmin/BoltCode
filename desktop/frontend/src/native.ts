@@ -228,11 +228,23 @@ export interface CheckResult {
   output: string
 }
 
+export type CheckMode = 'background' | 'worktree' | 'go' | 'go-full'
+
+export interface CheckState {
+  id: string
+  command: string
+  status: string
+  result?: CheckResult
+  goScope?: { mode: 'affected' | 'full' | 'project'; reason?: string; packages?: string[]; analysisMs?: number }
+}
+
 export interface Verification {
-  checks: { id: string; command: string; status: string; result?: CheckResult }[]
+  checks: CheckState[]
   running: boolean
   changed: boolean
   background?: boolean
+  goAvailable?: boolean
+  goCheck?: CheckState
 }
 
 export interface RepairSide {

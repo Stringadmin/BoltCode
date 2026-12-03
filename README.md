@@ -2,11 +2,11 @@
   <img src="docs/media/boltcode-icon.png" alt="BoltCode" width="84" height="84">
   <h1>BoltCode</h1>
   <p><strong>开源桌面编程 Agent，自选模型，保留项目里验证过的经验。</strong></p>
+  <p>简体中文 · <a href="README.en.md">English</a></p>
   <p>
     <a href="https://github.com/Stringadmin/BoltCode/releases">下载 Windows 版</a> ·
     <a href="https://github.com/Stringadmin/BoltCode/blob/v0.2.0-rc.7/desktop/README.md">桌面使用指南</a> ·
-    <a href="#工作区记忆">工作区记忆</a> ·
-    <a href="#english">English</a>
+    <a href="#工作区记忆">工作区记忆</a>
   </p>
 </div>
 
@@ -61,8 +61,4 @@ BoltCode 会记录项目当前的构建和测试方式，也会从执行结果�
 
 ## English
 
-BoltCode is an open-source Windows desktop coding agent. Open a local folder or Git repository, bring your own model endpoint, and work through a chat. You can queue follow-ups, review file diffs, preview an undo, and replay checks against the before and after snapshots of a Git change. The built-in browser can run approved acceptance steps against a local development site and save the results.
-
-Project memory keeps verified tool repairs and reusable browser checks. Open **Workspace memory** to see where a lesson came from, how it worked on later uses, or remove it from the project.
-
-Download the Windows x64 installer or portable ZIP. The portable build runs from `BoltCode.exe` after extraction and requires Microsoft Edge WebView2 Runtime. See the release notes for the feature set of each build. [Windows downloads](https://github.com/Stringadmin/BoltCode/releases) · [Desktop source and build guide](https://github.com/Stringadmin/BoltCode/blob/v0.2.0-rc.7/desktop/README.md) · [Benchmark and reproduction steps](docs/research/harness-comparison/README.md)
+[Read the complete English README](README.en.md).

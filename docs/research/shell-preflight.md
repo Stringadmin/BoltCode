@@ -43,3 +43,5 @@ go test ./workbench -run '^TestLiveShellPreflight$' -count=1 -v -timeout 60m
 ```
 
 使用已保存的数据核对实验分组、首轮请求、提示、失败命令计数以及授权与执行轨迹时，可运行 `go test ./workbench -run '^TestRecordedShellPreflightEvidence$' -count=1`。
+
+快速复跑可设置 `$env:BOLTCODE_MEMORY_EVAL_BLOCKS = '1'`，同样覆盖六种任务和三种策略，共 18 轮。这个设置适合版本回归检查。要轮换各策略的执行顺序，按默认配置跑满三个区组。把 `BOLTCODE_MEMORY_EVAL_REPORT` 指向新生成的报告，使用相同的区组数运行 `go test ./workbench -run '^TestValidateRecordedMemoryRun$' -count=1`，即可离线核对分组、提示和 token 记录。

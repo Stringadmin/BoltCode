@@ -133,6 +133,25 @@ func attachmentKind(name string, data []byte) (string, string) {
 }
 
 func (s *Service) DiscardAttachment(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.attachmentInUse(id) {
+		return nil
+	}
+	return s.discardAttachment(id)
+}
+
+func (s *Service) attachmentInUse(id string) bool {
+	return slices.ContainsFunc(s.data.Chats, func(chat storedChat) bool { return slices.Contains(chat.PendingAttachmentIDs, id) })
+}
+
+func (s *Service) discardAttachments(ids []string) {
+	for _, id := range ids {
+		_ = s.discardAttachment(id)
+	}
+}
+
+func (s *Service) discardAttachment(id string) error {
 	if !idgen.Validate(id) || !strings.HasPrefix(id, "att_") {
 		return errors.New("附件编号无效")
 	}

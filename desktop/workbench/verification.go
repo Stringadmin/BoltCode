@@ -45,6 +45,13 @@ type CheckState struct {
 	Result  *CheckResult `json:"result,omitempty"`
 }
 
+func (check CheckState) timeout(full time.Duration) time.Duration {
+	if check.ID == "quick" {
+		return 30 * time.Second
+	}
+	return full
+}
+
 type Verification struct {
 	Checks     []CheckState `json:"checks"`
 	Running    bool         `json:"running"`
@@ -74,6 +81,9 @@ func (s *snapshot) checkSnapshot() checkSnapshot {
 
 func (checks ProjectChecks) configured() []CheckState {
 	list := []CheckState{}
+	if checks.Quick != "" {
+		list = append(list, CheckState{ID: "quick", Command: checks.Quick, Status: "pending"})
+	}
 	if checks.Build != "" {
 		list = append(list, CheckState{ID: "build", Command: checks.Build, Status: "pending"})
 	}
@@ -205,7 +215,7 @@ func (s *Service) RunChecks(id, token string) (Verification, error) {
 		s.mu.Lock()
 		run.checkID = check.ID
 		s.mu.Unlock()
-		result := runProjectCheck(ctx, workdir, check.Command, key, validationTimeout)
+		result := runProjectCheck(ctx, workdir, check.Command, key, check.timeout(validationTimeout))
 
 		s.mu.Lock()
 		thread, _ := s.chat(id)
@@ -215,6 +225,7 @@ func (s *Service) RunChecks(id, token string) (Verification, error) {
 		err = s.saveCheckResult(thread, savedCheck{
 			ID: check.ID, Snapshot: review.checkSnapshot(), Changed: changed, Result: result,
 		})
+		run.checkID = ""
 		s.mu.Unlock()
 		if err != nil || changed {
 			if captureErr != nil {
@@ -222,6 +233,7 @@ func (s *Service) RunChecks(id, token string) (Verification, error) {
 			}
 			break
 		}
+		s.publish(Event{ChatID: id, Kind: "checks_progress", CheckRunID: run.id})
 	}
 	s.mu.Lock()
 	thread, _ := s.chat(id)

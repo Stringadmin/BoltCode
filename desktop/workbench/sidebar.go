@@ -239,6 +239,9 @@ func (s *Service) saveWithoutChats(previous storage, removed []storedChat) (err 
 	}
 	committed = true
 	for _, entry := range removed {
+		s.discardAttachments(entry.PendingAttachmentIDs)
+	}
+	for _, entry := range removed {
 		// Only the application-owned image directory for this validated chat.
 		if cleanupErr := os.RemoveAll(s.browserImageDir(entry.ID)); cleanupErr != nil {
 			return fmt.Errorf("对话已删除，清理本地截图失败：%w", cleanupErr)

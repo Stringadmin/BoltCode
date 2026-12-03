@@ -34,6 +34,7 @@ func (s *Service) StartChecks(id, token string) (Verification, error) {
 	repo := thread.Repository
 	ctx, cancel := context.WithCancel(context.Background())
 	run.cancel, run.background, run.review = cancel, true, review
+	run.checkID = ""
 	s.checking = run
 	status := s.verification(thread, review, review)
 	s.mu.Unlock()
@@ -94,7 +95,7 @@ func (s *Service) verifySnapshot(ctx context.Context, run *verificationRun, revi
 		result := CheckResult{Command: check.Command, Status: "blocked", FinishedAt: time.Now(), Output: "构建未通过，检查未执行。"}
 		var changed bool
 		if !buildFailed {
-			result = runProjectCheck(ctx, workdir, check.Command, key, backgroundCheckTimeout)
+			result = runProjectCheck(ctx, workdir, check.Command, key, check.timeout(backgroundCheckTimeout))
 			if ctx.Err() == nil {
 				changed, err = s.checkSnapshotChanged(workdir, review)
 			}
@@ -104,10 +105,12 @@ func (s *Service) verifySnapshot(ctx context.Context, run *verificationRun, revi
 		if lookupErr == nil {
 			lookupErr = s.saveCheckResult(thread, savedCheck{ID: check.ID, RunID: run.id, Snapshot: review.checkSnapshot(), Changed: changed || err != nil, Result: result})
 		}
+		run.checkID = ""
 		s.mu.Unlock()
 		if err != nil || lookupErr != nil {
 			return passed, failed, errors.Join(err, lookupErr)
 		}
+		s.publish(Event{ChatID: run.chatID, Kind: "checks_progress", CheckRunID: run.id, Background: true})
 		if changed {
 			return passed, failed, errors.New("检查修改了快照中的源文件 · 后续检查已停止")
 		}

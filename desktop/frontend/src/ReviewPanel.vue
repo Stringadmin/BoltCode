@@ -8,7 +8,7 @@ import { native, type ProjectChecks, type Review, type ReviewFile, type ReviewOp
 
 const props = defineProps<{
   chatId: string; open: boolean; merged: boolean; archived: boolean; expanded: boolean;
-  projectChecks: ProjectChecks; checkRunId: string; agentBusy: boolean; revision: string
+  projectChecks: ProjectChecks; checkRunId: string; checkProgress: number; agentBusy: boolean; revision: string
 }>()
 const emit = defineEmits<{ close: []; merged: []; expand: []; configure: []; repair: [] }>()
 const review = ref<Review>()
@@ -235,7 +235,8 @@ function checkWhileVisible() {
   if (props.open && !document.hidden && (verification.value.running || verification.value.checks.some(check => check.result))) void updateChecks()
 }
 
-watch([() => props.projectChecks?.build, () => props.projectChecks?.test, () => props.projectChecks?.typecheck, () => props.checkRunId],
+watch([() => props.projectChecks?.quick, () => props.projectChecks?.build, () => props.projectChecks?.test, () => props.projectChecks?.typecheck,
+  () => props.checkRunId, () => props.checkProgress],
   () => { void updateChecks() })
 watch(() => props.open, (open) => { if (open) void onOpen() })
 watch([() => props.revision, () => props.agentBusy], () => {

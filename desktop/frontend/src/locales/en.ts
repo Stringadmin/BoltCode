@@ -663,7 +663,16 @@ const english: Readonly<Record<string, string>> = {
   "对话笔记，待核对": "Unverified chat notes",
   "待核对": "Unverified",
   "删除笔记": "Delete note",
-  "删除笔记 ": "Delete note "
+  "删除笔记 ": "Delete note ",
+  "已保留 {0} 个原始附件": "{0} original attachments retained",
+  "快速检查命令": "Quick check command",
+  "快速检查": "Quick check",
+  "快速检查{0}": "Quick check: {0}",
+  "工具经验已应用": "Tool lesson applied",
+  "已匹配工具经验": "Tool lesson matched",
+  "本轮已纠错": "Corrected this turn",
+  "本轮注入的工具经验": "Tool lessons provided this turn",
+  "快速检查通过": "Quick check passed",
 }
 
 export default english

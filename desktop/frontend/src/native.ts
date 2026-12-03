@@ -1,6 +1,13 @@
 export type PlanStep = { content: string; status: string }
 
+interface ToolRecovery {
+  from?: string
+  original?: string
+  outcome?: 'succeeded' | 'failed' | 'denied' | 'interrupted'
+}
+
 export interface Message {
+  recovery?: ToolRecovery
   plan?: PlanStep[]
   recovered?: boolean
   pendingTools?: number
@@ -52,6 +59,7 @@ export interface Chat {
   archived?: boolean
   runState?: 'running' | 'interrupted' | 'failed' | 'done'
   runMode?: string
+  resumeAttachments?: number
   messages: Message[] | null
   repairTurns?: Record<string, RepairTurnStatus>
 }
@@ -167,6 +175,7 @@ export interface ReviewOpening extends Review {
 }
 
 export interface ProjectChecks {
+  quick?: string
   build?: string
   test: string
   typecheck: string
@@ -263,6 +272,7 @@ export interface FolderChangeDetail {
 }
 
 export interface TurnEvent {
+  recovery?: ToolRecovery
   plan?: PlanStep[]
   checkRunId?: string
   repairTurn?: string
@@ -271,7 +281,7 @@ export interface TurnEvent {
   chatId: string
   toolId?: string
   kind: 'started' | 'finished' | 'phase' | 'text_delta' | 'text_reset' | 'text' | 'tool_started' | 'tool_finished' | 'confirm' | 'confirmed' |
-    'checks_started' | 'checks_finished' | 'preview_changed' | 'browser_started' | 'browser_check' | 'plan_updated' | 'command_output'
+    'checks_started' | 'checks_progress' | 'checks_finished' | 'preview_changed' | 'browser_started' | 'browser_check' | 'plan_updated' | 'command_output'
   browserCheck?: BrowserCheck
   text?: string
   detail?: string

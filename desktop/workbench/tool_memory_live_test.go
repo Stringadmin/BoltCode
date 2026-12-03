@@ -542,7 +542,8 @@ func runLiveToolMemory(t *testing.T, threeArms bool) {
 	}
 	var rows []memoryTrial
 	cases, policies := memoryExperimentDesign(threeArms)
-	for block := 1; block <= len(policies); block++ {
+	blocks := memoryEvalBlocks(t, len(policies))
+	for block := 1; block <= blocks; block++ {
 		for i, c := range cases {
 			for pos := 1; pos <= len(policies); pos++ {
 				// Rotate policies so each appears once in each position for each case.
@@ -568,7 +569,37 @@ func runLiveToolMemory(t *testing.T, threeArms bool) {
 		}
 		t.Log(string(raw))
 	}
-	validateMemoryGroups(t, rows, cases, policies)
+	validateMemoryGroups(t, rows, cases, policies, blocks)
+}
+
+func memoryEvalBlocks(t *testing.T, full int) int {
+	t.Helper()
+	value := os.Getenv("BOLTCODE_MEMORY_EVAL_BLOCKS")
+	if value == "" {
+		return full
+	}
+	blocks, err := strconv.Atoi(value)
+	if err != nil || blocks < 1 || blocks > full {
+		t.Fatalf("BOLTCODE_MEMORY_EVAL_BLOCKS must be between 1 and %d", full)
+	}
+	return blocks
+}
+
+func TestValidateRecordedMemoryRun(t *testing.T) {
+	path := os.Getenv("BOLTCODE_MEMORY_EVAL_REPORT")
+	if path == "" {
+		t.Skip("set BOLTCODE_MEMORY_EVAL_REPORT to a saved three-policy run")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []memoryTrial
+	if err := json.Unmarshal(data, &rows); err != nil {
+		t.Fatal(err)
+	}
+	cases, policies := memoryExperimentDesign(true)
+	validateMemoryGroups(t, rows, cases, policies, memoryEvalBlocks(t, len(policies)))
 }
 
 func memoryExperimentDesign(threeArms bool) ([]memoryEvalCase, []string) {
@@ -581,9 +612,9 @@ func memoryExperimentDesign(threeArms bool) ([]memoryEvalCase, []string) {
 	return cases, policies
 }
 
-func validateMemoryGroups(t *testing.T, rows []memoryTrial, cases []memoryEvalCase, policies []string) {
+func validateMemoryGroups(t *testing.T, rows []memoryTrial, cases []memoryEvalCase, policies []string, blocks int) {
 	t.Helper()
-	if len(rows) != len(policies)*len(cases)*len(policies) {
+	if len(rows) != blocks*len(cases)*len(policies) {
 		t.Fatalf("incomplete experimental groups: %d", len(rows))
 	}
 	for i, row := range rows {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { locale, t } from './i18n'
 import { computed, ref, watch } from 'vue'
-import { ChevronDown, CircleAlert, CircleCheck, CircleX, ListTree } from '@lucide/vue'
+import { ChevronDown, CircleAlert, CircleCheck, CircleX, History, ListTree } from '@lucide/vue'
 import CopyButton from './CopyButton.vue'
 import MarkdownMessage from './MarkdownMessage.vue'
 import type { Message } from './native'
@@ -74,7 +74,13 @@ function showOutput(event: Event, index: number) {
           <CircleX v-if="step.failed" class="failure" :aria-label="t('失败')" />
           <CircleCheck v-else class="success" :aria-label="t('成功')" />
           <span>{{ t(activityNames[step.text] || step.text) }}</span>
+          <span v-if="step.recovery?.outcome" class="turn-rules"><History /> {{ t(step.recovery.outcome === 'succeeded' ? '工具经验已应用' : '已匹配工具经验') }}</span>
+          <span v-else-if="step.recovery?.from" class="turn-rules"><History /> {{ t('本轮已纠错') }}</span>
           <code v-if="step.detail">{{ step.detail }}</code>
+          <details v-if="step.recovery?.original" class="original-command">
+            <summary>{{ t('模型原命令') }}<ChevronDown /></summary>
+            <code>{{ step.recovery.original }}</code>
+          </details>
           <details v-if="step.output" class="tool-output" @toggle="showOutput($event, index)">
             <summary>{{ t('输出') }}<ChevronDown /></summary>
             <div v-if="expandedOutputs.has(index)" class="tool-output-body">

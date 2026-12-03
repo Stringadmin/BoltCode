@@ -36,6 +36,7 @@ const appState = ref<State>({
   projectChecks: { test: '', typecheck: '' },
   model: { id: '', label: '', provider: 'anthropic', name: '', baseURL: '', ready: false, hasKey: false },
 })
+const checkProgress = ref(0)
 const desktopUpdate = ref<UpdateState>()
 let announcedUpdate = ''
 const selected = ref('')
@@ -980,6 +981,9 @@ function onTurn(event: TurnEvent) {
       appState.value.checkRunId = event.checkRunId || ''
       appState.value.repairTurn = event.repairTurn
       break
+    case 'checks_progress':
+      if (event.chatId === selected.value && event.checkRunId === appState.value.checkRunId) checkProgress.value++
+      break
     case 'checks_finished':
       if (appState.value.checking === event.chatId && appState.value.checkRunId === (event.checkRunId || '')) {
         appState.value.checking = ''
@@ -1062,7 +1066,7 @@ function onTurn(event: TurnEvent) {
         liveCommand.value = undefined
         phase.value = phases.Thinking
       }
-      queueTurnRecord(entry, { role: 'tool', text: event.text || '', detail: event.detail, failed: event.failed, output: event.output })
+      queueTurnRecord(entry, { role: 'tool', text: event.text || '', detail: event.detail, failed: event.failed, output: event.output, recovery: event.recovery })
       break
     case 'confirm':
       approval.value = event.prompt
@@ -1672,7 +1676,8 @@ onUnmounted(() => {
                 :located="located"
                 :streaming="currentRunning ? streaming : ''" :can-replay="!controlsBusy && !chat?.archived"
                 :repair-turns="chat?.repairTurns" :repair-running="appState.checking === chat?.id ? appState.repairTurn : ''" :read-only="!!chat?.archived"
-                :recovery-state="recoveryState" :can-resume="canContinue" :has-queue="waitingMessages.length > 0" :queue-editing="!!editingQueued"
+                :recovery-state="recoveryState" :resume-attachments="chat?.resumeAttachments" :can-resume="canContinue"
+                :has-queue="waitingMessages.length > 0" :queue-editing="!!editingQueued"
                 @repair="repairDialog?.show($event)" @resume="resume" @models="openSettings('models')"
                 :can-undo="!running && !appState.checking && !chat?.merged && !chat?.archived" @undo="previewUndo" @review="openReview" @error="report" />
               <LiveCommand v-if="displayedCommand" :key="displayedCommand.toolId" :command="displayedCommand.command"
@@ -1814,7 +1819,8 @@ onUnmounted(() => {
         <Transition name="drawer">
           <ReviewPanel v-if="chat?.branch" v-show="reviewOpen" :key="chat.id" :open="reviewOpen" :revision="reviewRevision"
             :chat-id="chat.id" :merged="chat.merged" :archived="!!chat.archived" :expanded="reviewExpanded"
-            :project-checks="appState.projectChecks" :check-run-id="appState.checkRunId" :agent-busy="!!running" @configure="openProjectSettings"
+            :project-checks="appState.projectChecks" :check-run-id="appState.checkRunId" :check-progress="checkProgress"
+            :agent-busy="!!running" @configure="openProjectSettings"
             @close="closeReview(true)" @expand="reviewExpanded = !reviewExpanded" @merged="refresh().catch(report)" @repair="repairDialog?.show()" />
         </Transition>
         <PaneDivider v-if="reviewOpen && !reviewExpanded" v-model="reviewWidth" panel-id="changes-drawer" :label="t('调整改动审查宽度')"

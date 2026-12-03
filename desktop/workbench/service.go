@@ -64,29 +64,31 @@ type TurnResult struct {
 }
 
 type Chat struct {
-	FolderWorkspace bool                        `json:"folderWorkspace,omitempty"`
-	ID              string                      `json:"id"`
-	Title           string                      `json:"title"`
-	Base            string                      `json:"base"`
-	Branch          string                      `json:"branch"`
-	Merged          bool                        `json:"merged"`
-	Archived        bool                        `json:"archived,omitempty"`
-	RunState        string                      `json:"runState,omitempty"`
-	RunMode         string                      `json:"runMode,omitempty"`
-	Messages        []Message                   `json:"messages"`
-	RepairTurns     map[string]RepairTurnStatus `json:"repairTurns,omitempty"`
+	FolderWorkspace   bool                        `json:"folderWorkspace,omitempty"`
+	ID                string                      `json:"id"`
+	Title             string                      `json:"title"`
+	Base              string                      `json:"base"`
+	Branch            string                      `json:"branch"`
+	Merged            bool                        `json:"merged"`
+	Archived          bool                        `json:"archived,omitempty"`
+	RunState          string                      `json:"runState,omitempty"`
+	RunMode           string                      `json:"runMode,omitempty"`
+	ResumeAttachments int                         `json:"resumeAttachments,omitempty"`
+	Messages          []Message                   `json:"messages"`
+	RepairTurns       map[string]RepairTurnStatus `json:"repairTurns,omitempty"`
 }
 
 type storedChat struct {
 	Chat
-	BrowserPermission BrowserPermission  `json:"browserPermission,omitempty"`
-	Repository        string             `json:"repository"`
-	Start             string             `json:"start"`
-	History           []agent.Message    `json:"history"`
-	Checkpoints       []roundCheckpoint  `json:"checkpoints,omitempty"`
-	CheckResults      []savedCheck       `json:"checkResults,omitempty"`
-	RepairComparisons []RepairComparison `json:"repairComparisons,omitempty"`
-	MemoryVersions    []WorkspaceFact    `json:"memoryVersions,omitempty"`
+	BrowserPermission    BrowserPermission  `json:"browserPermission,omitempty"`
+	Repository           string             `json:"repository"`
+	Start                string             `json:"start"`
+	History              []agent.Message    `json:"history"`
+	Checkpoints          []roundCheckpoint  `json:"checkpoints,omitempty"`
+	CheckResults         []savedCheck       `json:"checkResults,omitempty"`
+	RepairComparisons    []RepairComparison `json:"repairComparisons,omitempty"`
+	MemoryVersions       []WorkspaceFact    `json:"memoryVersions,omitempty"`
+	PendingAttachmentIDs []string           `json:"pendingAttachmentIds,omitempty"`
 }
 
 type storage struct {
@@ -134,6 +136,7 @@ type Confirmation struct {
 }
 
 type Event struct {
+	Recovery        *recoveryStep    `json:"recovery,omitempty"`
 	Plan            []agent.TodoItem `json:"plan,omitempty"`
 	BrowserCheck    *BrowserCheck    `json:"browserCheck,omitempty"`
 	ChatID          string           `json:"chatId"`
@@ -249,6 +252,9 @@ func (s *Service) State() State {
 	for _, entry := range s.data.Chats {
 		if sameProject(entry.Repository, state.Repository) {
 			chat := entry.Chat
+			if chat.RunState == "interrupted" || chat.RunState == "failed" {
+				chat.ResumeAttachments = len(entry.PendingAttachmentIDs)
+			}
 			chat.RepairTurns = entry.repairTurnStatuses()
 			chat.Messages = slices.Clone(chat.Messages)
 			for i := range chat.Messages {
@@ -484,6 +490,17 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 		s.mu.Unlock()
 		return errors.New("当前没有可继续的任务")
 	}
+	previousAttachments := thread.PendingAttachmentIDs
+	if continuation {
+		attachmentIDs = previousAttachments
+	} else {
+		for _, attachmentID := range attachmentIDs {
+			if s.attachmentInUse(attachmentID) {
+				s.mu.Unlock()
+				return errors.New("该附件已随另一轮任务接收，请重新添加")
+			}
+		}
+	}
 	config, err := s.agentConfig()
 	if err != nil {
 		s.mu.Unlock()
@@ -520,6 +537,8 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 			resumePlan = slices.Clone(item.Plan)
 			if item.Recovered {
 				modelPrompt += "\n软件上次意外退出。历史保留了最近一次已保存的工具结果。请先核对当前文件和结果未确认的操作，再继续。"
+			}
+			if item.Recovered || len(attachments) > 0 {
 				for _, original := range slices.Backward(thread.Messages) {
 					if original.Role == "user" && !original.Continuation {
 						modelPrompt += "\n原任务：" + original.Text
@@ -596,8 +615,10 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 	thread.Messages = append(thread.Messages, message)
 	messageIndex := len(thread.Messages) - 1
 	thread.RunState, thread.RunMode = "running", string(mode)
+	thread.PendingAttachmentIDs = slices.Clone(attachmentIDs)
 	if err := s.save(); err != nil {
 		thread.Chat = previous
+		thread.PendingAttachmentIDs = previousAttachments
 		thread.MemoryVersions = previousVersions
 		if checkpoint.ID != "" {
 			thread.Checkpoints = thread.Checkpoints[:len(thread.Checkpoints)-1]
@@ -605,6 +626,9 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 		}
 		s.mu.Unlock()
 		return err
+	}
+	if !continuation {
+		s.discardAttachments(previousAttachments)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	run := &execution{id: id, cancel: cancel, done: make(chan struct{}), workdir: workdir, commandEnv: agent.CommandEnvironment(config.APIKey)}
@@ -646,9 +670,6 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 		engine.ObserveFileEdit = recorder.observe
 	}
 	s.mu.Unlock()
-	for _, item := range attachments {
-		_ = s.DiscardAttachment(item.ID)
-	}
 	defer cancel()
 	defer close(run.done)
 
@@ -721,10 +742,18 @@ func (s *Service) sendWithReferences(id, prompt, modeName string, references []s
 	previousProjects := s.data.Projects
 	s.rememberToolLessons(engine.LearnedToolLessons, *config, id, messageIndex)
 	s.recordLessonUsage(thread, messageIndex, resolved.ToolLessons, *config)
+	retainedAttachments := thread.PendingAttachmentIDs
+	if thread.RunState == "done" {
+		thread.PendingAttachmentIDs = nil
+	}
 	saveErr := s.save()
 	if saveErr != nil {
 		s.data.Projects = previousProjects
+		thread.PendingAttachmentIDs = retainedAttachments
 	} else {
+		if thread.RunState == "done" {
+			s.discardAttachments(retainedAttachments)
+		}
 		_ = os.Remove(s.turnJournalPath(id))
 	}
 	s.mu.Unlock()
@@ -870,6 +899,7 @@ func (s *Service) onAgentEvent(run *execution, event agent.Event, key string) {
 		elapsed := event.Duration.Milliseconds()
 		update.DurationMS = &elapsed
 	case agent.EventToolStarted, agent.EventToolFinished:
+		update.Recovery = recoveryStepFromEvent(event, key)
 		update.ToolID = event.ToolID
 		update.Text = event.ToolName
 		update.Detail = redact(event.Detail, key)
@@ -888,7 +918,7 @@ func (s *Service) onAgentEvent(run *execution, event agent.Event, key string) {
 		s.mu.Lock()
 		thread, _ := s.chat(run.id)
 		thread.Messages = append(thread.Messages, Message{
-			Recovery: recoveryStepFromEvent(event, key), Role: role, Text: update.Text, Detail: update.Detail, Failed: update.Failed, Output: update.Output, Progress: update.Progress,
+			Recovery: update.Recovery, Role: role, Text: update.Text, Detail: update.Detail, Failed: update.Failed, Output: update.Output, Progress: update.Progress,
 		})
 		s.mu.Unlock()
 	}

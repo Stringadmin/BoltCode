@@ -14,7 +14,7 @@ import type { BrowserCheck, ChatSearchHit, Message, RepairTurnStatus } from './n
 const props = defineProps<{
   chatId: string; messages: Message[]; running: boolean; streaming: string; canUndo: boolean; canReplay: boolean
   repairTurns?: Record<string, RepairTurnStatus>; repairRunning?: string; readOnly: boolean
-  recoveryState?: 'failed' | 'interrupted'; canResume: boolean; hasQueue: boolean; queueEditing: boolean
+  recoveryState?: 'failed' | 'interrupted'; resumeAttachments?: number; canResume: boolean; hasQueue: boolean; queueEditing: boolean
   located?: ChatSearchHit
 }>()
 const emit = defineEmits<{ undo: [turnId: string]; review: [event: MouseEvent]; repair: [turnId: string]; error: [cause: unknown]; resume: [sendQueue: boolean]; models: [] }>()
@@ -83,7 +83,7 @@ const turns = computed(() => {
         </span>
         <details v-if="turn.user.workspaceMemory" class="turn-memory">
           <summary class="turn-rules"><History /> {{ t('本轮记忆') }} <ChevronDown class="memory-chevron" /></summary>
-          <WorkspaceMemoryList :memory="turn.user.workspaceMemory" />
+          <WorkspaceMemoryList :memory="turn.user.workspaceMemory" turn />
         </details>
         <span v-if="turn.user.undone" class="undo-trigger muted"><CircleCheck /> {{ t('已撤回改动') }}</span>
         <button v-else-if="turn.showUndo && turn.user.turnId && !turn.user.turnResult" class="undo-trigger" type="button" @click="emit('undo', turn.user.turnId)">
@@ -106,7 +106,7 @@ const turns = computed(() => {
         </div>
       </div>
       <TurnRecovery v-if="turn.latest && recoveryState" :state="recoveryState" :failure="turn.errors.at(-1)" :recovered="turn.user?.recovered"
-        :pending-tools="turn.user?.pendingTools" :has-queue="hasQueue" :queue-editing="queueEditing"
+        :pending-tools="turn.user?.pendingTools" :resume-attachments="resumeAttachments" :has-queue="hasQueue" :queue-editing="queueEditing"
         :disabled="!canResume" @resume="emit('resume', $event)" @models="emit('models')" />
       <template v-else>
         <p v-for="(error, errorIndex) in turn.errors" :key="errorIndex" class="failure message-error" role="status">{{ t(error.text) }}</p>

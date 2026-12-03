@@ -7,6 +7,7 @@ import { native, type Repository, type State } from './native'
 const props = defineProps<{ state: State; rules: string[] }>()
 const emit = defineEmits<{ saved: []; access: []; archive: [path: string] }>()
 const build = ref('')
+const quick = ref('')
 const test = ref('')
 const typecheck = ref('')
 const busy = ref(false)
@@ -14,19 +15,20 @@ const error = ref('')
 const saved = ref(false)
 
 watch(() => props.state.projectChecks, checks => {
+  quick.value = checks.quick || ''
   build.value = checks.build || ''
   test.value = checks.test
   typecheck.value = checks.typecheck
 }, { immediate: true })
 
-watch([build, test, typecheck], () => { saved.value = false })
+watch([quick, build, test, typecheck], () => { saved.value = false })
 
 async function save() {
   if (busy.value || !props.state.repository) return
   busy.value = true
   error.value = ''
   try {
-    await native('SaveProjectChecks', props.state.repository, { build: build.value, test: test.value, typecheck: typecheck.value })
+    await native('SaveProjectChecks', props.state.repository, { quick: quick.value, build: build.value, test: test.value, typecheck: typecheck.value })
     saved.value = true
     emit('saved')
   } catch (cause) {
@@ -68,6 +70,7 @@ async function restore(project: Repository) {
       <h3>{{ t('检查命令') }}</h3>
       <p class="muted">{{ t('后台验证使用独立 Git 副本。构建步骤可准备依赖和后续检查要用的产物。') }}</p>
       <fieldset :disabled="busy" class="settings-fields">
+        <label>{{ t('快速检查命令') }}<input v-model.trim="quick" maxlength="1024" placeholder="git diff --check HEAD" spellcheck="false" autocomplete="off"></label>
         <label>{{ t('构建命令') }}<input v-model.trim="build" maxlength="1024" :placeholder="t('例如 npm run build')" spellcheck="false" autocomplete="off"></label>
         <label>{{ t('测试命令') }}<input v-model.trim="test" maxlength="1024" :placeholder="t('例如 go test ./...')" spellcheck="false" autocomplete="off"></label>
         <label>{{ t('类型检查命令') }}<input v-model.trim="typecheck" maxlength="1024" :placeholder="t('例如 npm run typecheck')" spellcheck="false" autocomplete="off"></label>

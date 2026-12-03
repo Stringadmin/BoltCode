@@ -209,7 +209,7 @@ func TestBackgroundChecksShareBuildAndKeepRunningAcrossTurns(t *testing.T) {
 		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"OK\"}}]}\n\ndata: [DONE]\n\n")
 	}))
 	defer provider.Close()
-	events := make(chan Event, 4)
+	events := make(chan Event, 8)
 	service, err := New(root, func() (string, error) { return repo, nil }, func(event Event) {
 		if event.Background {
 			events <- event
@@ -230,7 +230,7 @@ func TestBackgroundChecksShareBuildAndKeepRunningAcrossTurns(t *testing.T) {
 		t.Fatal(err)
 	}
 	command := fmt.Sprintf("%q -test.run=^TestBackgroundCheckCommand$ -- ", filepath.ToSlash(executable))
-	checks := ProjectChecks{Build: command + "build", Test: command + "test"}
+	checks := ProjectChecks{Quick: "git diff --check HEAD", Build: command + "build", Test: command + "test"}
 	if err := service.SaveProjectChecks(repo, checks); err != nil {
 		t.Fatal(err)
 	}
@@ -284,17 +284,37 @@ func TestBackgroundChecksShareBuildAndKeepRunningAcrossTurns(t *testing.T) {
 	if state := service.State(); !state.BackgroundChecking || state.Checking != chat.ID {
 		t.Fatal("background state not visible")
 	}
+	select {
+	case event := <-events:
+		if event.Kind != "checks_progress" {
+			t.Fatalf("quick result was not published before build finished: %+v", event)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no quick result event")
+	}
+	preliminary, err := service.CheckStatus(chat.ID, review.Token)
+	if err != nil || len(preliminary.Checks) != 3 || preliminary.Checks[0].Status != "passed" || preliminary.Checks[1].Status != "running" || preliminary.Checks[2].Status != "pending" {
+		t.Fatalf("quick verdict and pending full checks: %+v, %v", preliminary, err)
+	}
 	if err := service.Send(chat.ID, "Edit the task while checking", "build"); err != nil {
 		t.Fatal(err)
 	}
 	write(filepath.Dir(gate), filepath.Base(gate), "ready")
-	select {
-	case event := <-events:
-		if event.Kind != "checks_finished" || event.Failed || !strings.Contains(event.Text, "2 项通过") {
-			t.Fatalf("unexpected completion event: %+v", event)
+	completed := false
+	deadlineCh := time.After(10 * time.Second)
+	for !completed {
+		select {
+		case event := <-events:
+			if event.Kind == "checks_progress" {
+				continue
+			}
+			if event.Kind != "checks_finished" || event.Failed || !strings.Contains(event.Text, "3 项通过") {
+				t.Fatalf("unexpected completion event: %+v", event)
+			}
+			completed = true
+		case <-deadlineCh:
+			t.Fatal("no completion event")
 		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("no completion event")
 	}
 	if runs, err := os.ReadFile(gate + ".started"); err != nil || string(runs) != "build\n" {
 		t.Fatalf("a duplicate build was started: %q, %v", runs, err)

@@ -20,7 +20,7 @@ func TestRecordedShellPreflightEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases, policies := memoryExperimentDesign(true)
-	validateMemoryGroups(t, rows, cases, policies)
+	validateMemoryGroups(t, rows, cases, policies, len(policies))
 	for i, row := range rows {
 		exits := 0
 		for _, failure := range row.Failures {

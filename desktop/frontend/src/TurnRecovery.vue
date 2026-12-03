@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { CircleAlert, ListOrdered, Pause, Play, Settings2 } from '@lucide/vue'
+import { CircleAlert, ListOrdered, Paperclip, Pause, Play, Settings2 } from '@lucide/vue'
 import { t } from './i18n'
 import { modelProblem } from './modelProblems'
 import type { Message } from './native'
 
 const props = defineProps<{
   state: 'failed' | 'interrupted'; failure?: Message; disabled: boolean; recovered?: boolean
-  pendingTools?: number; hasQueue: boolean; queueEditing: boolean
+  pendingTools?: number; resumeAttachments?: number; hasQueue: boolean; queueEditing: boolean
 }>()
 const emit = defineEmits<{ resume: [sendQueue: boolean]; models: [] }>()
 const problem = computed(() => modelProblem(props.failure?.errorKind))
@@ -21,6 +21,7 @@ const problem = computed(() => modelProblem(props.failure?.errorKind))
     </div>
     <p v-if="pendingTools" class="muted">{{ t('已保留已完成的操作记录。继续时会先核对 {0} 项结果待确认的操作。', pendingTools) }}</p>
     <p v-else class="muted">{{ problem?.hint || t('继续时会先核对当前工作区，再接着处理。') }}</p>
+    <span v-if="resumeAttachments" class="turn-rules"><Paperclip /> {{ t('已保留 {0} 个原始附件', resumeAttachments) }}</span>
     <details v-if="failure?.text" class="recovery-detail">
       <summary>{{ t('查看错误详情') }}</summary>
       <pre>{{ failure.text }}</pre>

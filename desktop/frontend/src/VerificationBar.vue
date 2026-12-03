@@ -12,7 +12,7 @@ const labels: Record<string, string> = {
   pending: '未运行', running: '运行中', passed: '通过', failed: '失败', stale: '需重跑',
   cancelled: '已取消', timeout: '超时', error: '运行出错', blocked: '构建未通过',
 }
-const names: Record<string, string> = { build: '构建', test: '测试', typecheck: '类型检查' }
+const names: Record<string, string> = { quick: '快速检查', build: '构建', test: '测试', typecheck: '类型检查' }
 const checkName = (id: string) => t(names[id] || id)
 const tone = (status: string) => status === 'passed' ? 'success' : ['failed', 'timeout', 'error'].includes(status) ? 'failure' : 'muted'
 
@@ -27,7 +27,11 @@ const summary = computed(() => {
   if (props.status.running) {
     if (props.status.background && props.status.changed) return t('正在验证旧快照')
     const current = props.status.checks.find(check => check.status === 'running')
-    if (current) return t(props.status.background ? '后台运行{0}' : '正在运行{0}', checkName(current.id))
+    if (current) {
+      const running = t(props.status.background ? '后台运行{0}' : '正在运行{0}', checkName(current.id))
+      const quick = props.status.checks.find(check => check.id === 'quick' && ['passed', 'failed', 'error', 'timeout'].includes(check.status))
+      return quick ? t('快速检查{0}', t(labels[quick.status]!)) + ' · ' + running : running
+    }
     return t(props.status.background ? '后台准备检查' : '正在准备检查')
   }
   if (props.status.changed) return t(props.status.checks.some(check => check.result) ? '工作区已变化 · 需重跑' : '工作区已变化')

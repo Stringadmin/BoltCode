@@ -5,7 +5,7 @@ import { ChevronDown, CircleCheck, FileJson, FileText, NotebookPen, Terminal, Tr
 import LessonHistory from './LessonHistory.vue'
 import type { WorkspaceMemory } from './native'
 
-const props = defineProps<{ memory: WorkspaceMemory; editable?: boolean }>()
+const props = defineProps<{ memory: WorkspaceMemory; editable?: boolean; turn?: boolean }>()
 const emit = defineEmits<{ delete: [id: string, name: string, projectWide: boolean] }>()
 const groups = [
   { id: 'all', label: '全部' },
@@ -25,7 +25,7 @@ const factLabels: Record<string, string> = {
   package_manager: '包管理器', build_command: '构建命令', test_command: '测试命令',
 }
 const checkLabels: Record<string, string> = {
-  build: '项目构建通过', test: '项目测试检查通过', typecheck: '项目类型检查通过',
+  quick: '快速检查通过', build: '项目构建通过', test: '项目测试检查通过', typecheck: '项目类型检查通过',
 }
 const noteLabels: Record<string, string> = {
   language: '语言', framework: '框架', architecture: '架构', file: '文件', decision: '决定',
@@ -86,11 +86,11 @@ function describeLesson(lesson: NonNullable<WorkspaceMemory['toolLessons']>[numb
           </li>
           <li v-for="(lesson, index) in memory.toolLessons" :key="[lesson.tool, lesson.kind, lesson.field, lesson.type].join(':')" class="memory-lesson">
             <CircleCheck class="success" aria-hidden="true" />
-            <div><strong>{{ t('已验证的工具纠错') }}</strong> <code>{{ lesson.tool }}</code><small>{{ describeLesson(lesson) }}</small>
+            <div><strong>{{ t(turn ? '本轮注入的工具经验' : '已验证的工具纠错') }}</strong> <code>{{ lesson.tool }}</code><small>{{ describeLesson(lesson) }}</small>
               <LessonHistory v-if="memory.lessonDetails && memory.toolLessonIds?.[index] && memory.lessonDetails[memory.toolLessonIds[index]]"
                 :detail="memory.lessonDetails[memory.toolLessonIds[index]]" :shell="lesson.kind === 'windows_shell'" />
             </div>
-            <button v-if="memory.toolLessonIds?.[index]" type="button" class="quiet-icon memory-delete" :title="t('删除工具经验')"
+            <button v-if="editable && memory.toolLessonIds?.[index]" type="button" class="quiet-icon memory-delete" :title="t('删除工具经验')"
               :aria-label="t('删除工具经验 ') + lesson.tool + ' ' + describeLesson(lesson)"
               @click="emit('delete', memory.toolLessonIds[index], lesson.tool + ' · ' + describeLesson(lesson), true)"><Trash2 /></button>
           </li>

@@ -66,7 +66,8 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	phone = mobile.New(service, func(request mobile.Request) { app.Event.Emit("boltcode:mobile", request) })
+	phone = mobile.New(service, func(request mobile.Request) { app.Event.Emit("boltcode:mobile", request) },
+		func() { app.Event.Emit("boltcode:mobile-link") })
 	hostAssets, err := fs.Sub(desktopAssets, "automation/host/dist")
 	if err != nil {
 		log.Fatal(err)

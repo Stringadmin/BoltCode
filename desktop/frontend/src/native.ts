@@ -307,6 +307,7 @@ export async function subscribe(listener: (event: TurnEvent) => void) {
 
 export interface MobileRequest { id: string; op: 'send' | 'stop' | 'resume'; chatId: string; text: string }
 export interface MobileLink { code: string; host: string; qr: string }
+export interface MobileStatus { host: string; seen: boolean; online: boolean }
 
 export async function mobileNative<T>(method: string, ...args: unknown[]): Promise<T> {
   const { Call } = await desktopRuntime()
@@ -316,6 +317,11 @@ export async function mobileNative<T>(method: string, ...args: unknown[]): Promi
 export async function subscribeMobile(listener: (event: MobileRequest) => void) {
   const { Events } = await desktopRuntime()
   return Events.On<MobileRequest>('boltcode:mobile', ({ data }) => listener(data))
+}
+
+export async function subscribeMobileLink(listener: () => void) {
+  const { Events } = await desktopRuntime()
+  return Events.On('boltcode:mobile-link', listener)
 }
 
 export async function copyText(text: string) {

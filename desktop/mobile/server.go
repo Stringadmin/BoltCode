@@ -35,6 +35,12 @@ type Link struct {
 	QR   string `json:"qr"`
 }
 
+type Status struct {
+	Host   string `json:"host"`
+	Seen   bool   `json:"seen"`
+	Online bool   `json:"online"`
+}
+
 type Request struct {
 	ID     string `json:"id"`
 	Op     string `json:"op"`
@@ -52,9 +58,11 @@ type Service struct {
 	mu           sync.Mutex
 	work         *workbench.Service
 	notify       func(Request)
+	linkChanged  func()
 	server       *http.Server
 	timer        *time.Timer
 	link         Link
+	lastSeen     time.Time
 	pending      map[string]*pending
 	activeID     string
 	phase        string
@@ -63,8 +71,8 @@ type Service struct {
 	queues       map[string][]string
 }
 
-func New(work *workbench.Service, notify func(Request)) *Service {
-	return &Service{work: work, notify: notify, pending: make(map[string]*pending)}
+func New(work *workbench.Service, notify func(Request), linkChanged func()) *Service {
+	return &Service{work: work, notify: notify, linkChanged: linkChanged, pending: make(map[string]*pending)}
 }
 
 func (s *Service) Addresses() []string {
@@ -90,6 +98,19 @@ func (s *Service) Link() Link {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.link
+}
+
+func (s *Service) Status() Status {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	seen := !s.lastSeen.IsZero()
+	return Status{Host: s.link.Host, Seen: seen, Online: seen && time.Since(s.lastSeen) < 12*time.Second}
+}
+
+func (s *Service) announceLink() {
+	if s.linkChanged != nil {
+		s.linkChanged()
+	}
 }
 
 func (s *Service) UpdateQueues(project string, queues map[string][]string) {
@@ -140,13 +161,29 @@ func (s *Service) start(host string, loopback bool) (Link, error) {
 	s.server, s.link = server, link
 	s.timer = time.AfterFunc(8*time.Hour, func() {
 		s.mu.Lock()
-		defer s.mu.Unlock()
-		if s.server == server {
+		expired := s.server == server
+		if expired {
 			s.stopLocked()
+		}
+		s.mu.Unlock()
+		if expired {
+			s.announceLink()
 		}
 	})
 	s.mu.Unlock()
-	go func() { _ = server.ServeTLS(listener, "", "") }()
+	go func() {
+		_ = server.ServeTLS(listener, "", "")
+		s.mu.Lock()
+		current := s.server == server
+		if current {
+			s.stopLocked()
+		}
+		s.mu.Unlock()
+		if current {
+			s.announceLink()
+		}
+	}()
+	s.announceLink()
 	return link, nil
 }
 
@@ -172,8 +209,12 @@ func randomBytes(size int) []byte {
 
 func (s *Service) Stop() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	wasOpen := s.server != nil
 	s.stopLocked()
+	s.mu.Unlock()
+	if wasOpen {
+		s.announceLink()
+	}
 }
 
 func (s *Service) stopLocked() {
@@ -184,6 +225,7 @@ func (s *Service) stopLocked() {
 		_ = s.server.Close()
 	}
 	s.server, s.link = nil, Link{}
+	s.lastSeen = time.Time{}
 	for id, request := range s.pending {
 		request.done <- "连接已关闭"
 		delete(s.pending, id)
@@ -244,6 +286,12 @@ func (s *Service) handler(server *http.Server, project, token string) http.Handl
 			return
 		}
 		s.mu.Lock()
+		if s.server != server {
+			s.mu.Unlock()
+			replyError(w, http.StatusUnauthorized, errors.New("连接已关闭"))
+			return
+		}
+		s.lastSeen = time.Now()
 		result := struct {
 			workbench.MobileState
 			Phase  string   `json:"phase,omitempty"`
@@ -299,7 +347,15 @@ func (s *Service) handler(server *http.Server, project, token string) http.Handl
 			replyError(w, http.StatusBadRequest, errors.New("请选择是否允许"))
 			return
 		}
-		if err := s.work.MobileAnswer(project, input.ID, *input.Allowed); err != nil {
+		s.mu.Lock()
+		if s.server != server {
+			s.mu.Unlock()
+			replyError(w, http.StatusUnauthorized, errors.New("连接已关闭"))
+			return
+		}
+		err := s.work.MobileAnswer(project, input.ID, *input.Allowed)
+		s.mu.Unlock()
+		if err != nil {
 			replyError(w, http.StatusConflict, err)
 			return
 		}

@@ -12,7 +12,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Stringadmin/BoltCode/desktop/workbench"
 )
@@ -32,12 +34,13 @@ func TestPairedConnectionScopeAndDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	var phone *Service
+	var changes atomic.Int32
 	phone = New(work, func(request Request) {
 		if request.ChatID != chat.ID || request.Text != "Follow-up" || request.Op != "send" || !phone.Claim(request.ID) {
 			t.Errorf("unexpected request: %+v", request)
 		}
 		phone.Complete(request.ID, "")
-	})
+	}, func() { changes.Add(1) })
 	t.Cleanup(phone.Stop)
 	link, err := phone.start("127.0.0.1", true)
 	if err != nil {
@@ -79,8 +82,20 @@ func TestPairedConnectionScopeAndDispatch(t *testing.T) {
 		return data
 	}
 	call("GET", "/v1/state", "wrong", nil, 401)
+	if status := phone.Status(); status.Host != link.Host || status.Seen || status.Online || changes.Load() != 1 {
+		t.Fatalf("unauthenticated request affected pairing status: %+v", status)
+	}
 	phone.UpdateQueues(project, map[string][]string{chat.ID: {"Already queued"}})
 	data := call("GET", "/v1/state?chat="+chat.ID, fields[5], nil, 200)
+	if status := phone.Status(); !status.Seen || !status.Online {
+		t.Fatalf("paired phone was not marked online: %+v", status)
+	}
+	phone.mu.Lock()
+	phone.lastSeen = time.Now().Add(-13 * time.Second)
+	phone.mu.Unlock()
+	if status := phone.Status(); !status.Seen || status.Online {
+		t.Fatalf("inactive phone was not marked away: %+v", status)
+	}
 	if !bytes.Contains(data, []byte("Already queued")) || bytes.Contains(data, []byte(`"modelChannels"`)) {
 		t.Fatalf("unexpected phone snapshot: %s", data)
 	}
@@ -106,7 +121,7 @@ func TestPairedConnectionScopeAndDispatch(t *testing.T) {
 	}
 	call("POST", "/v1/approval", fields[5], strings.NewReader(`{"id":"stale","allowed":true}`), 409)
 	phone.Stop()
-	if phone.Link().Code != "" || phone.Claim(request.ID) {
+	if phone.Link().Code != "" || phone.Status() != (Status{}) || phone.Claim(request.ID) || changes.Load() != 2 {
 		t.Fatal("stopped pairing is still active")
 	}
 }

@@ -61,7 +61,9 @@ function showOutput(event: Event, index: number) {
   <details class="turn-process" :open="running" @toggle="showSteps">
     <summary>
       <ListTree aria-hidden="true" />
-      <span>{{ t('执行过程') }}</span><span v-if="toolSummary" class="process-evidence" :title="t('按本轮工具记录统计，终端调用含命令和诊断')">{{ toolSummary }}</span><span v-if="elapsed" class="process-elapsed">{{ t('用时') }} {{ elapsed }}</span>
+      <span class="process-label">{{ t('执行过程') }}</span>
+      <span v-if="toolSummary" class="process-evidence" :title="toolSummary + '\n' + t('按本轮工具记录统计，终端调用含命令和诊断')">{{ toolSummary }}</span>
+      <span v-if="elapsed" class="process-elapsed">{{ t('用时') }} {{ elapsed }}</span>
       <CircleAlert v-if="failed" class="failure" :aria-label="t('有步骤失败')" />
       <ChevronDown class="activity-chevron" aria-hidden="true" />
     </summary>

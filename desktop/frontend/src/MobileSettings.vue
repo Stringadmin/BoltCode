@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { Check, Copy, Link2, Unplug } from '@lucide/vue'
 import { t } from './i18n'
-import { copyText, mobileNative, type MobileLink } from './native'
+import { copyText, mobileNative, subscribeMobileLink, type MobileLink } from './native'
 
 defineProps<{ hasProject: boolean }>()
 const addresses = ref<string[]>([])
@@ -11,11 +11,21 @@ const link = ref<MobileLink>()
 const busy = ref(false)
 const copied = ref(false)
 const error = ref('')
+let unbind: (() => void) | undefined
+let disposed = false
+
+async function refreshLink() {
+  try {
+    link.value = await mobileNative<MobileLink>('Link')
+  } catch (cause) {
+    error.value = String(cause)
+  }
+}
 
 async function refresh() {
   addresses.value = await mobileNative<string[]>('Addresses')
   if (!addresses.value.includes(host.value)) host.value = addresses.value[0] || ''
-  link.value = await mobileNative<MobileLink>('Link')
+  await refreshLink()
 }
 
 async function change(open: boolean) {
@@ -44,7 +54,18 @@ async function copyCode() {
   }
 }
 
-onMounted(() => { void refresh().catch(cause => { error.value = String(cause) }) })
+onMounted(async () => {
+  const unsubscribe = await subscribeMobileLink(refreshLink).catch(() => undefined)
+  if (disposed) unsubscribe?.()
+  else {
+    unbind = unsubscribe
+    void refresh().catch(cause => { error.value = String(cause) })
+  }
+})
+onBeforeUnmount(() => {
+  disposed = true
+  unbind?.()
+})
 </script>
 
 <template>
@@ -55,7 +76,7 @@ onMounted(() => { void refresh().catch(cause => { error.value = String(cause) })
       <div class="mobile-pair">
         <img :src="link.qr" :alt="t('手机配对二维码')" width="184" height="184">
         <div>
-          <strong>{{ t('在 BoltCode 手机上扫码') }}</strong>
+          <strong>{{ t('用 BoltCode 手机版扫码') }}</strong>
           <code>{{ link.host }}</code>
           <p class="muted">{{ t('配对后，手机可以查看当前项目并操作对话。') }}</p>
           <button class="action outline" type="button" @click="copyCode"><Check v-if="copied" /><Copy v-else /> {{ t(copied ? '已复制' : '复制配对码') }}</button>
@@ -77,7 +98,7 @@ onMounted(() => { void refresh().catch(cause => { error.value = String(cause) })
 
 <style scoped>
 .mobile-settings label { display: flex; gap: 10px; align-items: center; }
-.mobile-settings select { color: var(--text); background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+.mobile-settings select { color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
 .mobile-pair { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
 .mobile-pair > div { display: grid; gap: 8px; max-width: 230px; }
 .mobile-pair img { border-radius: 10px; background: white; }

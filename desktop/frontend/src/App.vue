@@ -13,6 +13,7 @@ import ChatMessages from './ChatMessages.vue'
 import DesktopToolsDialog from './DesktopToolsDialog.vue'
 import FileMentions from './FileMentions.vue'
 import ModelPicker from './ModelPicker.vue'
+import MobileConnectionControl from './MobileConnectionControl.vue'
 import PreviewControl from './PreviewControl.vue'
 import PaneDivider from './PaneDivider.vue'
 import RepairComparisonDialog from './RepairComparisonDialog.vue'
@@ -76,6 +77,8 @@ const reviewResizing = ref(false)
 const followLatest = ref(true)
 const stopped = ref(false)
 const viewportWidth = ref(window.innerWidth)
+const paneBody = ref<HTMLElement>()
+const paneWidth = ref(viewportWidth.value)
 const sidebarPreference = ref('')
 const scroll = ref<HTMLElement>()
 const conversation = ref<HTMLElement>()
@@ -169,9 +172,9 @@ const recoveryState = computed(() => {
 const canContinue = computed(() => !!recoveryState.value && !running.value && !composerBlocked.value)
 const activeThread = computed(() => appState.value.chats.find((item) => item.id === running.value))
 const sidebarCompact = computed(() => sidebarPreference.value ? sidebarPreference.value === 'compact' : viewportWidth.value < 730)
-const reviewOverlay = computed(() => reviewOpen.value && !reviewExpanded.value && viewportWidth.value <= 980)
-const reviewSplit = computed(() => reviewOpen.value && !reviewExpanded.value && !reviewOverlay.value)
-const browserOverlay = computed(() => browserOpen.value && viewportWidth.value <= 980)
+const compactPanes = computed(() => paneWidth.value < 760)
+const reviewOverlay = computed(() => reviewOpen.value && !reviewExpanded.value && compactPanes.value)
+const browserOverlay = computed(() => browserOpen.value && compactPanes.value)
 const sessionStatus = computed(() => {
   if (chat.value && appState.value.checking === chat.value.id && !currentRunning.value) {
     return { label: appState.value.backgroundChecking ? '后台验证中' : '验证中', tone: 'running' }
@@ -1306,7 +1309,6 @@ watch(selected, () => {
 })
 watch(editor, (element) => {
   editorObserver?.disconnect()
-  clearTimeout(toastTimer)
   if (!element) return
   let previousWidth = element.clientWidth
   editorObserver = new ResizeObserver(() => {
@@ -1332,10 +1334,16 @@ watchEffect(() => {
 }, { flush: 'post' })
 
 let stopMobileEvents: (() => void) | undefined
+let paneObserver: ResizeObserver | undefined
 onMounted(async () => {
   scrollObserver = new ResizeObserver(scheduleLatestScroll)
   if (scroll.value) scrollObserver.observe(scroll.value)
   if (conversation.value) scrollObserver.observe(conversation.value)
+  if (paneBody.value) {
+    paneWidth.value = paneBody.value.clientWidth
+    paneObserver = new ResizeObserver(([entry]) => { paneWidth.value = entry.contentRect.width })
+    paneObserver.observe(paneBody.value)
+  }
   sidebarPreference.value = readPreference('sidebar')
   reviewWidth.value = readPaneWidth('review-width')
   browserWidth.value = readPaneWidth('browser-width')
@@ -1356,8 +1364,10 @@ onUnmounted(() => {
   stopMobileEvents?.()
   clearTimeout(recordTimer)
   clearTimeout(scrollTimer)
+  clearTimeout(toastTimer)
   pendingRecords.clear()
   scrollObserver?.disconnect()
+  paneObserver?.disconnect()
   resetStream()
   editorObserver?.disconnect()
   window.removeEventListener('resize', updateViewport)
@@ -1451,9 +1461,10 @@ onUnmounted(() => {
         <PreviewControl v-if="browserAvailable && chat" :key="chat.id" ref="previewControl" :chat-id="chat.id" @open="openProjectPreview" @error="report" />
         <button v-if="browserAvailable" ref="browserToggle" class="action outline browser-toggle" type="button" :aria-label="t('内置浏览器')"
           :title="t('内置浏览器')" :aria-expanded="browserOpen" aria-controls="browser-drawer" @click="toggleBrowser"><Globe /></button>
+        <MobileConnectionControl @disconnected="showToast('已撤销手机连接', 'success')" @error="report" />
         <WindowControls ref="windowControls" @error="report" />
       </header>
-      <div class="body" :class="{ 'with-review': reviewOpen, 'review-expanded': reviewExpanded, 'pane-resizing': reviewResizing || browserResizing, 'with-browser': browserOpen }"
+      <div ref="paneBody" class="body" :class="{ 'with-review': reviewOpen, 'review-expanded': reviewExpanded, 'pane-resizing': reviewResizing || browserResizing, 'with-browser': browserOpen, 'compact-panes': compactPanes }"
         :style="{ '--preferred-review-width': reviewWidth === undefined ? undefined : reviewWidth + 'px',
           '--preferred-browser-width': browserWidth === undefined ? undefined : browserWidth + 'px' }">
         <div class="chat" :inert="reviewOverlay || reviewExpanded || browserOverlay">
@@ -1549,50 +1560,53 @@ onUnmounted(() => {
                 @input="onEditorInput" @click="fileMentions?.update()" @blur="fileMentions?.dismiss()"
                 @keyup.left="fileMentions?.update()" @keyup.right="fileMentions?.update()" @keydown="editorKey"></textarea>
               <div class="tools">
-                <label class="select-control mode"><Settings2 class="mode-icon" aria-hidden="true" /><select v-model="mode" class="menu-select" :aria-label="t('开发模式')">
-                  <option value="build">{{ t('构建') }}</option><option value="plan">{{ t('计划') }}</option><option value="ask">{{ t('问答') }}</option>
-                </select><ChevronDown class="select-chevron" aria-hidden="true" /></label>
-                <button class="mention-toggle" type="button" :aria-label="t('引用工作区文件')" :title="t('引用工作区文件 · @')"
-                  :aria-expanded="fileMentions?.open || false" :disabled="!appState.repository || initializing || references.length >= 6"
-                  @click="insertReferenceTrigger"><AtSign /></button>
-                <button v-if="browserAvailable" class="mention-toggle" type="button" :aria-label="t('授权 Agent 使用浏览器与桌面')" :title="t('授权 Agent 使用浏览器与桌面')"
-                  :disabled="controlsBusy" @click="openDesktopTools"><Monitor /></button>
-                <button class="mention-toggle" type="button" :aria-label="t('添加附件')" :title="t('添加图片、文档、表格或视频')"
-                  :disabled="picking || composerBlocked || attachments.length >= 4" @click="addAttachments"><Paperclip /></button>
-                <details v-if="chat && (!controlsBusy || (managing && removalTarget?.kind === 'memory'))"
-                  ref="memoryMenu" class="workspace-memory-menu" @toggle.self="loadWorkspaceMemory()">
-                  <summary class="mention-toggle" :aria-label="t('工作区记忆')" :title="t('工作区记忆')" aria-controls="workspace-memory-panel"><History /></summary>
-                  <section id="workspace-memory-panel" class="workspace-memory-popover" aria-labelledby="workspace-memory-heading">
-                    <header class="workspace-memory-header">
-                      <History aria-hidden="true" /><h2 id="workspace-memory-heading">{{ t('工作区记忆') }}</h2>
-                      <button class="quiet-icon" type="button" :aria-label="t('关闭工作区记忆')" :title="t('关闭')" @click="closeWorkspaceMemory(true)"><X /></button>
-                    </header>
-                    <p v-if="memoryError" class="memory-empty" role="status">{{ t(memoryError) }}</p>
-                    <p v-else-if="!workspaceMemory" class="memory-empty" role="status">{{ t('正在读取记忆…') }}</p>
-                    <p v-else-if="!workspaceMemory.facts?.length && !workspaceMemory.checks?.length && !workspaceMemory.toolLessons?.length && !workspaceMemory.browserRecipes?.length && !workspaceMemory.notes?.length"
-                      class="memory-empty">{{ t('暂无项目经验或对话笔记。') }}</p>
-                    <WorkspaceMemoryList v-else :memory="workspaceMemory" editable @delete="confirmMemoryRemoval" />
-                  </section>
-                </details>
-                <ModelPicker v-if="appState.models.length" ref="modelPicker" :model="appState.model" :groups="modelGroups" :disabled="controlsBusy"
-                  @select="changeModel" @opened="modelPickerOpened" />
-                <button v-else type="button" class="model-label" :disabled="controlsBusy" @click="openSettings('models')">
-                  <span>{{ t('配置模型') }}</span><ChevronDown />
-                </button>
-                <label v-if="appState.model.ready && appState.model.reasoningSupported" class="select-control effort-select">
-                  <BrainCircuit class="mode-icon" aria-hidden="true" />
-                  <select class="menu-select" :aria-label="t('思维强度')" :title="t('思维强度')" :value="appState.model.reasoningEffort || 'auto'"
-                    :disabled="controlsBusy" @change="changeReasoningEffort">
-                    <option value="auto">{{ t('默认') }}</option><option value="low">{{ t('低') }}</option><option value="medium">{{ t('中') }}</option>
-                    <option value="high">{{ t('高') }}</option><option value="xhigh">{{ t('超高') }}</option>
-                  </select><ChevronDown class="select-chevron" aria-hidden="true" />
-                </label>
-                <button v-if="appState.repository" class="access-toggle" type="button" :aria-pressed="appState.fullAccess"
-                  :disabled="controlsBusy || choosing"
-                  :title="appState.fullAccess ? t('切回限制访问') : t('常规命令逐条确认')" @click="toggleAccess">
-                  <ShieldAlert v-if="appState.fullAccess" /><Shield v-else />
-                  <span>{{ appState.fullAccess ? t('完全访问') : t('限制访问') }}</span>
-                </button>
+                <div class="composer-controls">
+                  <label class="select-control mode"><Settings2 class="mode-icon" aria-hidden="true" /><select v-model="mode" class="menu-select" :aria-label="t('开发模式')">
+                    <option value="build">{{ t('构建') }}</option><option value="plan">{{ t('计划') }}</option><option value="ask">{{ t('问答') }}</option>
+                  </select><ChevronDown class="select-chevron" aria-hidden="true" /></label>
+                  <button class="mention-toggle" type="button" :aria-label="t('引用工作区文件')" :title="t('引用工作区文件 · @')"
+                    :aria-expanded="fileMentions?.open || false" :disabled="!appState.repository || initializing || references.length >= 6"
+                    @click="insertReferenceTrigger"><AtSign /></button>
+                  <button v-if="browserAvailable" class="mention-toggle" type="button" :aria-label="t('授权 Agent 使用浏览器与桌面')" :title="t('授权 Agent 使用浏览器与桌面')"
+                    :disabled="controlsBusy" @click="openDesktopTools"><Monitor /></button>
+                  <button class="mention-toggle" type="button" :aria-label="t('添加附件')" :title="t('添加图片、文档、表格或视频')"
+                    :disabled="picking || composerBlocked || attachments.length >= 4" @click="addAttachments"><Paperclip /></button>
+                  <details v-if="chat && (!controlsBusy || (managing && removalTarget?.kind === 'memory'))"
+                    ref="memoryMenu" class="workspace-memory-menu" @toggle.self="loadWorkspaceMemory()">
+                    <summary class="mention-toggle" :aria-label="t('工作区记忆')" :title="t('工作区记忆')" aria-controls="workspace-memory-panel"><History /></summary>
+                    <section id="workspace-memory-panel" class="workspace-memory-popover" aria-labelledby="workspace-memory-heading">
+                      <header class="workspace-memory-header">
+                        <History aria-hidden="true" /><h2 id="workspace-memory-heading">{{ t('工作区记忆') }}</h2>
+                        <button class="quiet-icon" type="button" :aria-label="t('关闭工作区记忆')" :title="t('关闭')" @click="closeWorkspaceMemory(true)"><X /></button>
+                      </header>
+                      <p v-if="memoryError" class="memory-empty" role="status">{{ t(memoryError) }}</p>
+                      <p v-else-if="!workspaceMemory" class="memory-empty" role="status">{{ t('正在读取记忆…') }}</p>
+                      <p v-else-if="!workspaceMemory.facts?.length && !workspaceMemory.checks?.length && !workspaceMemory.toolLessons?.length && !workspaceMemory.browserRecipes?.length && !workspaceMemory.notes?.length"
+                        class="memory-empty">{{ t('暂无项目经验或对话笔记。') }}</p>
+                      <WorkspaceMemoryList v-else :memory="workspaceMemory" editable @delete="confirmMemoryRemoval" />
+                    </section>
+                  </details>
+                  <ModelPicker v-if="appState.models.length" ref="modelPicker" :model="appState.model" :groups="modelGroups" :disabled="controlsBusy"
+                    @select="changeModel" @opened="modelPickerOpened" />
+                  <button v-else type="button" class="model-label" :disabled="controlsBusy" @click="openSettings('models')">
+                    <span>{{ t('配置模型') }}</span><ChevronDown />
+                  </button>
+                  <label v-if="appState.model.ready && appState.model.reasoningSupported" class="select-control effort-select">
+                    <BrainCircuit class="mode-icon" aria-hidden="true" />
+                    <select class="menu-select" :aria-label="t('思维强度')" :title="t('思维强度')" :value="appState.model.reasoningEffort || 'auto'"
+                      :disabled="controlsBusy" @change="changeReasoningEffort">
+                      <option value="auto">{{ t('默认') }}</option><option value="low">{{ t('低') }}</option><option value="medium">{{ t('中') }}</option>
+                      <option value="high">{{ t('高') }}</option><option value="xhigh">{{ t('超高') }}</option>
+                    </select><ChevronDown class="select-chevron" aria-hidden="true" />
+                  </label>
+                  <button v-if="appState.repository" class="access-toggle" type="button" :aria-pressed="appState.fullAccess"
+                    :disabled="controlsBusy || choosing"
+                    :aria-label="t(appState.fullAccess ? '完全访问' : '限制访问')"
+                    :title="appState.fullAccess ? t('切回限制访问') : t('常规命令逐条确认')" @click="toggleAccess">
+                    <ShieldAlert v-if="appState.fullAccess" /><Shield v-else />
+                    <span>{{ appState.fullAccess ? t('完全访问') : t('限制访问') }}</span>
+                  </button>
+                </div>
                 <div class="send-actions">
                   <button v-if="currentRunning" class="send stop" type="button" :disabled="stopped" :aria-label="t('停止')" :title="t('停止')" @click="stop"><Square /></button>
                   <button v-if="!currentRunning || prompt.trim() || attachments.length" class="send" type="submit" :disabled="(!prompt.trim() && !attachments.length) || composerBlocked || picking"
@@ -1615,8 +1629,8 @@ onUnmounted(() => {
             :project-checks="appState.projectChecks" :check-run-id="appState.checkRunId" :agent-busy="!!running" @configure="openProjectSettings"
             @close="closeReview(true)" @expand="reviewExpanded = !reviewExpanded" @merged="refresh().catch(report)" @repair="repairDialog?.show()" />
         </Transition>
-        <PaneDivider v-if="reviewSplit" v-model="reviewWidth" panel-id="changes-drawer" :label="t('调整改动审查宽度')"
-          :min-width="320" :remaining-width="320" @resizing="reviewResizing = $event" @save="savePaneWidth('review-width', reviewWidth)" />
+        <PaneDivider v-if="reviewOpen && !reviewExpanded" v-model="reviewWidth" panel-id="changes-drawer" :label="t('调整改动审查宽度')"
+          :min-width="320" :remaining-width="reviewOverlay ? 24 : 320" @resizing="reviewResizing = $event" @save="savePaneWidth('review-width', reviewWidth)" />
         <BrowserPanel ref="browserPanel" v-if="browserAvailable" v-model:scope="browserView" :open="browserOpen" :agent-ready="agentBrowserReady"
           :agent-run="browserRun" :can-stop="browserOverlay && !!running && !stopped" @close="closeBrowser()" @stop="stop">
           <ApprovalNotice v-if="browserOverlay && approval && currentRunning" :approval="approval" @answer="answerApproval" />

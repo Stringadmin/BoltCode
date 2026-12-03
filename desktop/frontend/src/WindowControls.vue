@@ -4,7 +4,7 @@ import { onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { Copy, Minus, Square, X } from '@lucide/vue'
 import { desktopRuntime } from './native'
 
-const emit = defineEmits<{ error: [cause: unknown] }>()
+const emit = defineEmits<{ error: [cause: unknown]; beforeClose: [] }>()
 const controller = shallowRef<Awaited<ReturnType<typeof desktopRuntime>>['Window']>()
 const maximised = ref(false)
 const toggling = ref(false)
@@ -34,6 +34,7 @@ onUnmounted(() => {
 
 async function run(action: 'Minimise' | 'Close') {
   try {
+    if (action === 'Close') emit('beforeClose')
     await controller.value?.[action]()
   } catch (cause) {
     if (!disposed) emit('error', cause)

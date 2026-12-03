@@ -26,6 +26,7 @@ import WorkspaceMemoryList from './WorkspaceMemoryList.vue'
 import WorkspaceSetup from './WorkspaceSetup.vue'
 import { applyAppearance, normalizeAppearance, type Appearance } from './appearance'
 import { afterDialogExit } from './motion'
+import { captureReadingPosition, parseReadingPosition, restoreReadingPosition } from './readingPosition'
 import { browserNative, copyText, mobileNative, native, subscribe, subscribeMobile, subscribeUpdates, updateNative, type Approval, type Attachment, type Chat, type ChatSearchHit, type Message, type MobileRequest, type Repository, type State, type TurnEvent, type UpdateState, type WorkspaceMemory } from './native'
 
 const appState = ref<State>({
@@ -129,6 +130,9 @@ let incoming = ''
 let frame = 0
 let recordTimer: ReturnType<typeof setTimeout> | undefined
 let scrollTimer: ReturnType<typeof setTimeout> | undefined
+let readingTimer: ReturnType<typeof setTimeout> | undefined
+let readingKey = ''
+let readingRevision = 0
 let scrollObserver: ResizeObserver | undefined
 let lastScrollTop = 0
 let lastScrollMax = 0
@@ -260,6 +264,10 @@ function draftKey(repo = appState.value.repository, id = selected.value) {
 
 function queueKey(repo = appState.value.repository, id = selected.value) {
   return 'queue:' + draftKey(repo, id)
+}
+
+function readingPreference(repo = appState.value.repository, id = selected.value) {
+  return 'reading:' + draftKey(repo, id)
 }
 
 function saveQueue(key: string, messages: QueuedMessage[]) {
@@ -411,6 +419,7 @@ async function refresh() {
   if (next.browserRun) browserRun.value = next.browserRun
   if (changedRepository) archivedOpen.value = false
   appState.value = next
+  initializing.value = false
   for (const entry of next.chats) reconcileQueue(entry)
   if (changedRepository || !next.chats.some((item) => item.id === selected.value)) {
     const remembered = readPreference('selected:' + next.repository)
@@ -420,7 +429,13 @@ async function refresh() {
   if (!localRun.value || next.approval) approval.value = next.approval
 }
 
-function selectChat(id: string, follow = true) {
+function selectChat(id: string, restoreReading = true) {
+  const key = id ? readingPreference(appState.value.repository, id) : ''
+  const changingView = readingKey !== key
+  if (changingView) {
+    saveReadingPosition()
+    readingKey = ''
+  }
   locationRequest++
   located.value = undefined
   closeThreadMenu()
@@ -435,10 +450,20 @@ function selectChat(id: string, follow = true) {
   fileMentions.value?.dismiss()
   modelPicker.value?.close()
   mode.value = chat.value?.runMode || 'build'
-  followLatest.value = follow
   closeReview()
   if (id && browserRun.value === id) showAgentBrowser()
-  if (follow) void nextTick(() => { if (selected.value === id && followLatest.value) stickToLatest() })
+  if (!changingView) return
+  const revision = ++readingRevision
+  const previous = restoreReading && key ? parseReadingPosition(readPreference(key)) : undefined
+  followLatest.value = restoreReading && !previous
+  void nextTick(() => {
+    if (revision !== readingRevision || selected.value !== id || !scroll.value) return
+    readingKey = key
+    if (previous) {
+      restoreReadingPosition(scroll.value, previous)
+      rememberScrollBounds()
+    } else if (followLatest.value) stickToLatest()
+  })
 }
 
 function openChatSearch() {
@@ -489,8 +514,8 @@ async function openSearchHit(hit: ChatSearchHit) {
   located.value = hit
   target.focus({ preventScroll: true })
   region.scrollTop += target.getBoundingClientRect().top - region.getBoundingClientRect().top - 20
-  lastScrollTop = region.scrollTop
-  lastScrollMax = region.scrollHeight - region.clientHeight
+  rememberScrollBounds()
+  saveReadingPosition()
 }
 
 async function chooseRepository(path?: string) {
@@ -812,7 +837,8 @@ async function sendTurn(entry: Chat, request: TurnRequest, restoreDraftOnRejecti
   if (selected.value === entry.id) {
     closeReview()
     fileMentions.value?.dismiss()
-    followLatest.value = true
+    // Automatic queue dispatch should not pull the reader out of older messages.
+    if (restoreDraftOnRejection || !item) jumpLatest()
   }
   if (item && !entry.messages?.length && entry.title === '新对话') entry.title = [...item.text.split(/\s+/).join(' ')].slice(0, 30).join('')
   ;(entry.messages ??= []).push(item
@@ -1151,12 +1177,14 @@ async function showRemovalDialog(target: NonNullable<typeof removalTarget.value>
 
 function clearProjectDrafts(repository: string) {
   const queuePrefix = queueKey(repository, '')
+  const readingPrefix = readingPreference(repository, '')
+  if (readingKey.startsWith(readingPrefix)) readingKey = ''
   for (const key of Object.keys(messageQueues.value)) {
     if (key.startsWith(queuePrefix)) delete messageQueues.value[key]
   }
   try {
     const key = draftKey(repository, '')
-    const prefixes = ['boltcode:' + key, 'boltcode:refs:' + key, 'boltcode:attachments:' + key, 'boltcode:' + queuePrefix]
+    const prefixes = ['boltcode:' + key, 'boltcode:refs:' + key, 'boltcode:attachments:' + key, 'boltcode:' + queuePrefix, 'boltcode:' + readingPrefix]
     for (const key of Object.keys(localStorage)) {
       if (prefixes.some((prefix) => key.startsWith(prefix))) localStorage.removeItem(key)
     }
@@ -1180,6 +1208,9 @@ async function removeRecords() {
     if (target.kind === 'chat') {
       const key = draftKey(appState.value.repository, target.id)
       await native('DeleteChat', target.id)
+      const reading = readingPreference(appState.value.repository, target.id)
+      if (readingKey === reading) readingKey = ''
+      writePreference(reading, '')
       writePreference(key, '')
       writePreference('refs:' + key, '')
       writePreference('attachments:' + key, '')
@@ -1292,7 +1323,7 @@ async function saveRename() {
 
 function markScroll() {
   const region = scroll.value
-  if (!region) return
+  if (!region || !readingKey) return
   const top = region.scrollTop
   const max = region.scrollHeight - region.clientHeight
   // Expanding output or measuring offscreen rows can move the scroll anchor.
@@ -1303,21 +1334,25 @@ function markScroll() {
   }
   lastScrollTop = top
   lastScrollMax = max
+  scheduleReadingSave()
 }
 
 function pauseFollowing() {
   followLatest.value = false
   clearTimeout(scrollTimer)
   scrollTimer = undefined
+  scheduleReadingSave()
 }
 
 function scrollWheel(event: WheelEvent) {
-  if (event.ctrlKey) return
+  if (event.ctrlKey || event.target instanceof Element && event.target.closest('.tool-output pre, .code-block pre')) return
   if (event.deltaY < 0) pauseFollowing()
   else if (event.deltaY > 0 && scroll.value) {
     const region = scroll.value
-    if (event.target instanceof Element && event.target.closest('.tool-output pre, .code-block pre')) return
-    if (region.scrollHeight - region.scrollTop - region.clientHeight <= 2) followLatest.value = true
+    if (region.scrollHeight - region.scrollTop - region.clientHeight <= 2) {
+      followLatest.value = true
+      scheduleReadingSave()
+    }
   }
 }
 
@@ -1326,11 +1361,32 @@ function scrollKey(event: KeyboardEvent) {
 }
 
 function stickToLatest() {
+  if (!scroll.value) return
+  scroll.value.scrollTop = scroll.value.scrollHeight
+  rememberScrollBounds()
+}
+
+function rememberScrollBounds() {
   const region = scroll.value
   if (!region) return
-  region.scrollTop = region.scrollHeight
   lastScrollTop = region.scrollTop
   lastScrollMax = region.scrollHeight - region.clientHeight
+}
+
+function saveReadingPosition() {
+  clearTimeout(readingTimer)
+  readingTimer = undefined
+  const region = scroll.value
+  if (!readingKey || !region?.clientHeight) return
+  const atEnd = region.scrollHeight - region.clientHeight - region.scrollTop <= 2
+  const saved = followLatest.value || atEnd ? '' : JSON.stringify(captureReadingPosition(region))
+  if (saved !== readPreference(readingKey)) writePreference(readingKey, saved)
+}
+
+function scheduleReadingSave() {
+  if (!readingKey) return
+  clearTimeout(readingTimer)
+  readingTimer = setTimeout(saveReadingPosition, 120)
 }
 
 function scheduleLatestScroll() {
@@ -1345,6 +1401,7 @@ function jumpLatest() {
   located.value = undefined
   followLatest.value = true
   stickToLatest()
+  saveReadingPosition()
 }
 
 function resume(sendQueue: boolean) {
@@ -1420,6 +1477,7 @@ onMounted(async () => {
   browserWidth.value = readPaneWidth('browser-width')
   window.addEventListener('resize', updateViewport)
   window.addEventListener('keydown', chatSearchShortcut)
+  window.addEventListener('pagehide', saveReadingPosition)
   void browserNative<boolean>('Available').then((available) => { browserAvailable.value = available }).catch(report)
   void subscribeUpdates(applyUpdate).then(async unsubscribe => {
     stopUpdateEvents = unsubscribe
@@ -1441,6 +1499,7 @@ onUnmounted(() => {
   stopUpdateEvents?.()
   clearTimeout(recordTimer)
   clearTimeout(scrollTimer)
+  clearTimeout(readingTimer)
   clearTimeout(toastTimer)
   pendingRecords.clear()
   scrollObserver?.disconnect()
@@ -1449,6 +1508,7 @@ onUnmounted(() => {
   editorObserver?.disconnect()
   window.removeEventListener('resize', updateViewport)
   window.removeEventListener('keydown', chatSearchShortcut)
+  window.removeEventListener('pagehide', saveReadingPosition)
 })
 </script>
 
@@ -1544,7 +1604,7 @@ onUnmounted(() => {
         <button v-if="browserAvailable" ref="browserToggle" class="action outline browser-toggle" type="button" :aria-label="t('内置浏览器')"
           :title="t('内置浏览器')" :aria-expanded="browserOpen" aria-controls="browser-drawer" @click="toggleBrowser"><Globe /></button>
         <MobileConnectionControl @disconnected="showToast('已撤销手机连接', 'success')" @error="report" />
-        <WindowControls ref="windowControls" @error="report" />
+        <WindowControls ref="windowControls" @before-close="saveReadingPosition" @error="report" />
       </header>
       <div ref="paneBody" class="body" :class="{ 'with-review': reviewOpen, 'review-expanded': reviewExpanded, 'pane-resizing': reviewResizing || browserResizing, 'with-browser': browserOpen, 'compact-panes': compactPanes }"
         :style="{ '--preferred-review-width': reviewWidth === undefined ? undefined : reviewWidth + 'px',
